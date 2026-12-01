@@ -1,31 +1,32 @@
-//! Packs everything in `data/` that the app shows into one GResource.
+//! Builds everything in `data/` that the app shows into the program: a table of file names and
+//! their bytes, read by `src/res.rs`.
 
 use std::fmt::Write;
 
 fn main() {
     let out = std::env::var("OUT_DIR").unwrap();
-    let mut xml = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<gresources>\n");
-    xml.push_str("  <gresource prefix=\"/io/github/voicenux/Voicenux\">\n");
-    xml.push_str("    <file>style.css</file>\n");
-    xml.push_str("    <file alias=\"logo.svg\">app/io.github.voicenux.Voicenux.svg</file>\n");
-    xml.push_str("    <file alias=\"hicolor/scalable/apps/io.github.voicenux.Voicenux.svg\">app/io.github.voicenux.Voicenux.svg</file>\n");
+    let root = std::env::var("CARGO_MANIFEST_DIR").unwrap();
+    let mut files: Vec<(String, String)> = vec![
+        ("logo.svg".into(), "app/io.github.voicenux.Voicenux.svg".into()),
+        ("logo-symbolic.svg".into(), "app/io.github.voicenux.Voicenux-symbolic.svg".into()),
+    ];
     // The pictures of voices and sounds, and all other emoji for the picture picker.
     for dir in ["icons", "emoji"] {
-        let mut icons: Vec<String> = std::fs::read_dir(format!("data/{dir}"))
+        let mut names: Vec<String> = std::fs::read_dir(format!("{root}/data/{dir}"))
             .unwrap()
             .flatten()
             .map(|e| e.file_name().to_string_lossy().to_string())
             .filter(|n| n.ends_with(".png"))
             .collect();
-        icons.sort();
-        for icon in icons {
-            writeln!(xml, "    <file>{dir}/{icon}</file>").unwrap();
-        }
+        names.sort();
+        files.extend(names.into_iter().map(|n| (format!("{dir}/{n}"), format!("{dir}/{n}"))));
     }
-    xml.push_str("  </gresource>\n</gresources>\n");
-    let xml_path = format!("{out}/voicenux.gresource.xml");
-    std::fs::write(&xml_path, xml).unwrap();
-    glib_build_tools::compile_resources(&["data"], &xml_path, "voicenux.gresource");
+    let mut code = String::from("pub static FILES: &[(&str, &[u8])] = &[\n");
+    for (name, path) in &files {
+        writeln!(code, "    ({name:?}, include_bytes!({:?})),", format!("{root}/data/{path}")).unwrap();
+    }
+    code.push_str("];\n");
+    std::fs::write(format!("{out}/files.rs"), code).unwrap();
     println!("cargo:rerun-if-changed=data");
     println!("cargo:rerun-if-changed=po");
 }

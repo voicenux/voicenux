@@ -67,14 +67,6 @@ impl PlayMode {
             PlayMode::Overlap => "Play on top",
         }
     }
-
-    pub fn icon(self) -> &'static str {
-        match self {
-            PlayMode::Restart => "media-skip-backward-symbolic",
-            PlayMode::Toggle => "media-playback-start-symbolic",
-            PlayMode::Overlap => "edit-copy-symbolic",
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

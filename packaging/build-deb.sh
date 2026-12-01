@@ -15,8 +15,8 @@ set -euo pipefail
 
 here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 version="${1:-$(make -s -C "$here" version)}"
-# The package depends on the GTK and libadwaita of the distribution it is built
-# on, so each one gets a build of its own, told apart by a suffix: ~deb13,
+# The package depends on the libraries of the distribution it is built on, so
+# each one gets a build of its own, told apart by a suffix: ~deb13,
 # ~ubuntu26.04.
 debversion="$version${DEB_SUFFIX:-}"
 name=voicenux

@@ -1,415 +1,258 @@
 //! Finds more AI voices on Hugging Face and adds them with one click: the download dialog asks
 //! how high the voice is, and the voice lands among your own.
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
-use std::rc::Rc;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::time::{Duration, Instant};
 
-use adw::prelude::*;
-use gtk::glib;
+use rune::{Cx, El, ScrollSpec, TextEdit, Transition, Tx, col, el, row, text, text_input};
 
-use super::{clear, label, line_icon, smooth_scroll};
+use super::dialogs::Dialog;
+use super::theme::{Pal, motion, ty};
+use super::widgets;
+use super::{Ui, icons};
 use crate::ai::{self, hub};
 use crate::i18n::{fill, t};
 use crate::state::St;
 
 /// The sizes of repos are read this many at a time, those at the top first.
 const PARALLEL: usize = 6;
+/// The pause after typing before it searches.
+const TYPING: Duration = Duration::from_millis(400);
 
 type Sizes = HashMap<String, u64>;
 
 thread_local! {
-    /// What was searched last and found, so the dialog opens again where you left it.
+    /// What was searched last, so the dialog opens again where you left it.
     static LAST: RefCell<String> = const { RefCell::new(String::new()) };
     static RESULTS: RefCell<HashMap<String, Vec<hub::Hit>>> = RefCell::default();
     /// The sizes of the files of each repo, by repo.
     static SIZES: RefCell<HashMap<String, Sizes>> = RefCell::default();
 }
 
-struct Row {
-    hit: RefCell<hub::Hit>,
-    row: gtk::ListBoxRow,
-    /// "Someone · 55 MB" under the name.
-    about: gtk::Label,
-    /// Size is being fetched for a click on this row.
-    pending: Cell<bool>,
+enum Msg {
+    Found { no: u32, words: String, result: Result<Vec<hub::Hit>, hub::Error> },
+    Sizes { repo: String, result: Result<Sizes, hub::Error> },
 }
 
-struct Finder {
-    st: St,
-    dialog: glib::WeakRef<adw::Dialog>,
-    list: gtk::ListBox,
-    stack: gtk::Stack,
-    message: gtk::Label,
-    last: RefCell<String>,
-    /// Counts searches, so an answer that comes late is dropped.
-    search_no: Cell<u32>,
-    rows: RefCell<Vec<Rc<Row>>>,
+enum Show {
+    Start,
+    Loading,
+    Results(Vec<hub::Hit>),
+    Message(String),
+}
+
+pub struct FindVoices {
+    pub search: TextEdit,
+    due: Option<Instant>,
+    last: String,
+    search_no: u32,
+    show: Show,
     /// Repos whose sizes are still to read, and how many are read right now.
-    queue: RefCell<VecDeque<(String, String)>>,
-    reading: Cell<usize>,
+    queue: VecDeque<(String, String)>,
+    reading: usize,
+    /// A hit to add as soon as its size is known.
+    adding: Option<hub::Hit>,
+    tx: Sender<Msg>,
+    rx: Receiver<Msg>,
 }
 
 /// Opens the dialog, with `words` searched when there are any.
-pub fn open(st: &St, parent: &impl IsA<gtk::Widget>, words: &str) {
-    let search = gtk::SearchEntry::new();
-    search.set_placeholder_text(Some(t("Search Hugging Face")));
-    search.set_search_delay(400);
-    search.set_hexpand(true);
-    search.set_margin_top(4);
-    search.set_margin_start(16);
-    search.set_margin_end(16);
-    search.set_margin_bottom(8);
-
-    // Without a graphics card for them, nothing here would play.
-    let unusable = label(
-        t("AI voices need an NVIDIA or AMD graphics card, or Run on the processor in Settings."),
-        &["warning", "caption"],
-    );
-    unusable.set_wrap(true);
-    unusable.set_margin_start(16);
-    unusable.set_margin_end(16);
-    unusable.set_margin_bottom(8);
-    unusable.set_visible(!ai::usable());
-
-    let list = gtk::ListBox::new();
-    list.set_selection_mode(gtk::SelectionMode::None);
-    list.add_css_class("vn-find-list");
-    let scroll =
-        gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).vexpand(true).child(&list).build();
-    smooth_scroll(&scroll);
-
-    let start = adw::StatusPage::builder()
-        .paintable(&super::load_picture("robot"))
-        .title(t("Find more AI voices"))
-        .description(t("Type the name of a character, like Mario or Shrek."))
-        .build();
-    start.add_css_class("compact");
-    let message = label("", &["dim-label"]);
-    message.set_wrap(true);
-    message.set_justify(gtk::Justification::Center);
-    message.set_margin_start(24);
-    message.set_margin_end(24);
-    let spinner = adw::Spinner::new();
-    spinner.set_size_request(32, 32);
-    let loading = gtk::Box::new(gtk::Orientation::Vertical, 12);
-    loading.set_valign(gtk::Align::Center);
-    loading.append(&spinner);
-    loading.append(&label(t("Searching Hugging Face…"), &["dim-label"]));
-
-    let stack = gtk::Stack::new();
-    stack.set_transition_type(gtk::StackTransitionType::Crossfade);
-    stack.set_vexpand(true);
-    stack.add_named(&start, Some("start"));
-    stack.add_named(&loading, Some("loading"));
-    stack.add_named(&scroll, Some("results"));
-    stack.add_named(&message, Some("message"));
-
-    let credit = label(
-        t("Voices people made and shared on Hugging Face. Some sound great, some do not."),
-        &["dim-label", "caption"],
-    );
-    credit.set_wrap(true);
-    credit.set_justify(gtk::Justification::Center);
-    credit.set_margin_top(8);
-    credit.set_margin_bottom(12);
-    credit.set_margin_start(16);
-    credit.set_margin_end(16);
-
-    let body = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    body.append(&search);
-    body.append(&unusable);
-    body.append(&stack);
-    body.append(&credit);
-    let view = adw::ToolbarView::new();
-    view.add_top_bar(&adw::HeaderBar::new());
-    view.set_content(Some(&body));
-    let dialog =
-        adw::Dialog::builder().title(t("Find AI voices")).content_width(520).content_height(640).child(&view).build();
-
-    let finder = Rc::new(Finder {
-        st: st.clone(),
-        dialog: dialog.downgrade(),
-        list,
-        stack,
-        message,
-        // Not a search anyone types, so the first one always runs.
-        last: RefCell::new("\u{0}".into()),
-        search_no: Cell::new(0),
-        rows: RefCell::default(),
-        queue: RefCell::default(),
-        reading: Cell::new(0),
-    });
-    finder.list.connect_row_activated({
-        let finder = Rc::downgrade(&finder);
-        move |_, row| {
-            let Some(me) = finder.upgrade() else { return };
-            let found = me.rows.borrow().iter().find(|r| &r.row == row).cloned();
-            if let Some(r) = found {
-                me.add(&r, None);
-            }
-        }
-    });
-    search.connect_search_changed({
-        let finder = finder.clone();
-        move |s| finder.search(&s.text())
-    });
-    search.connect_activate({
-        let finder = finder.clone();
-        move |s| finder.search(&s.text())
-    });
-    // Escape empties the search first, a second one closes the dialog.
-    search.connect_stop_search({
-        let dialog = dialog.downgrade();
-        move |s| {
-            if !s.text().is_empty() {
-                s.set_text("");
-            } else if let Some(d) = dialog.upgrade() {
-                d.close();
-            }
-        }
-    });
-    dialog.connect_closed({
-        let finder = Rc::downgrade(&finder);
-        move |_| {
-            if let Some(f) = finder.upgrade() {
-                f.search_no.set(f.search_no.get() + 1);
-                f.queue.borrow_mut().clear();
-            }
-        }
-    });
+pub fn open(s: &mut Ui, words: &str) {
     let words = if words.is_empty() { LAST.with_borrow(|l| l.clone()) } else { words.to_string() };
-    search.set_text(&words);
-    search.set_position(-1);
-    finder.search(&words);
-    dialog.set_focus(Some(&search));
-    dialog.present(Some(parent));
+    let mut search = TextEdit::new(words.clone());
+    search.focused = true;
+    let (tx, rx) = channel();
+    let mut f = FindVoices {
+        search,
+        due: None,
+        // Not a search anyone types, so the first one always runs.
+        last: "\u{0}".into(),
+        search_no: 0,
+        show: Show::Start,
+        queue: VecDeque::new(),
+        reading: 0,
+        adding: None,
+        tx,
+        rx,
+    };
+    f.run(words);
+    s.open_dialog(Dialog::FindVoices(Box::new(f)));
 }
 
-impl Finder {
-    fn search(self: &Rc<Self>, text: &str) {
+fn finder(s: &mut Ui) -> Option<&mut FindVoices> {
+    s.dialogs.iter_mut().rev().find_map(|d| match d {
+        Dialog::FindVoices(f) => Some(&mut **f),
+        _ => None,
+    })
+}
+
+fn search_edit(s: &mut Ui) -> &mut TextEdit {
+    match s.dialogs.last_mut() {
+        Some(Dialog::FindVoices(f)) => &mut f.search,
+        _ => unreachable!("the voice search is on top"),
+    }
+}
+
+fn off_thread(tx: &Sender<Msg>, work: impl FnOnce() -> Msg + Send + 'static) {
+    let tx = tx.clone();
+    std::thread::spawn(move || {
+        let _ = tx.send(work());
+        crate::exec::wake();
+    });
+}
+
+impl FindVoices {
+    fn run(&mut self, text: String) {
+        self.due = None;
         let words = text.trim().to_string();
-        if *self.last.borrow() == words {
+        if self.last == words {
             return;
         }
-        self.last.replace(words.clone());
+        self.last = words.clone();
         LAST.with_borrow_mut(|l| *l = words.clone());
-        let no = self.search_no.get() + 1;
-        self.search_no.set(no);
+        self.search_no += 1;
+        let no = self.search_no;
         if words.chars().count() < 2 {
-            self.stack.set_visible_child_name("start");
+            self.show = Show::Start;
             return;
         }
         if let Some(hits) = RESULTS.with_borrow(|r| r.get(&words).cloned()) {
-            self.show(hits);
+            self.list(hits);
             return;
         }
-        self.stack.set_visible_child_name("loading");
-        let me = self.clone();
-        let w = words.clone();
-        off_thread(
-            move || hub::search(&w),
-            move |r| {
-                if me.search_no.get() != no || me.dialog.upgrade().is_none() {
-                    return;
-                }
-                match r {
-                    Ok(hits) => {
-                        RESULTS.with_borrow_mut(|r| r.insert(words, hits.clone()));
-                        me.show(hits);
-                    }
-                    Err(e) => {
-                        // So the same words can be tried again.
-                        me.last.replace(String::new());
-                        me.say(error_text(e));
-                    }
-                }
-            },
-        );
+        self.show = Show::Loading;
+        off_thread(&self.tx, move || Msg::Found { no, words: words.clone(), result: hub::search(&words) });
     }
 
-    fn say(&self, text: &str) {
-        self.message.set_label(text);
-        self.stack.set_visible_child_name("message");
-    }
-
-    fn show(self: &Rc<Self>, hits: Vec<hub::Hit>) {
-        clear(&self.list);
-        self.rows.borrow_mut().clear();
-        self.queue.borrow_mut().clear();
+    fn list(&mut self, hits: Vec<hub::Hit>) {
+        self.queue.clear();
         if hits.is_empty() {
-            self.say(t("No AI voices found. Try other words."));
+            self.show = Show::Message(t("No AI voices found. Try other words.").to_string());
             return;
         }
         let mut repos: Vec<(String, String)> = Vec::new();
-        for hit in hits {
+        for hit in &hits {
             let key = (hit.source.repo.clone(), hit.source.commit.clone());
             if !repos.contains(&key) {
                 repos.push(key);
             }
-            let r = self.row(hit);
-            self.list.append(&r.row);
-            self.rows.borrow_mut().push(r.clone());
-            self.sized(&r);
         }
-        self.stack.set_visible_child_name("results");
-        self.queue.replace(repos.into());
+        self.show = Show::Results(hits);
+        self.queue = repos.into();
         self.next_sizes();
     }
 
-    fn row(self: &Rc<Self>, hit: hub::Hit) -> Rc<Row> {
-        let pic = super::icon(&picture(&self.st, &hit.source.name), 40);
-        let title = label(&hit.source.name, &["vn-find-title"]);
-        title.set_xalign(0.0);
-        title.set_ellipsize(gtk::pango::EllipsizeMode::End);
-        title.set_tooltip_text(Some(&format!("{}\n{}/{}", hit.source.name, hit.source.repo, hit.source.file)));
-        let about = label("", &["dim-label", "caption", "numeric"]);
-        about.set_xalign(0.0);
-        about.set_ellipsize(gtk::pango::EllipsizeMode::End);
-        let under = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-        under.append(&about);
-        if hit.likes > 0 {
-            let likes = gtk::Box::new(gtk::Orientation::Horizontal, 4);
-            likes.add_css_class("vn-find-likes");
-            likes.append(&line_icon("heart", 13));
-            likes.append(&label(&hit.likes.to_string(), &["caption", "numeric"]));
-            likes.set_tooltip_text(Some(&fill(t("{} people like this on Hugging Face"), &[&hit.likes.to_string()])));
-            under.append(&likes);
-        }
-        let text = gtk::Box::new(gtk::Orientation::Vertical, 2);
-        text.set_hexpand(true);
-        text.set_valign(gtk::Align::Center);
-        text.append(&title);
-        text.append(&under);
-
-        let page = gtk::Button::builder().child(&line_icon("globe", 16)).css_classes(["flat", "circular"]).build();
-        page.set_valign(gtk::Align::Center);
-        page.set_tooltip_text(Some(t("Open on Hugging Face")));
-        let add = gtk::Button::from_icon_name("list-add-symbolic");
-        add.add_css_class("suggested-action");
-        add.add_css_class("circular");
-        add.set_valign(gtk::Align::Center);
-        add.set_tooltip_text(Some(t("Add this voice")));
-        add.set_sensitive(ai::usable());
-
-        let b = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-        b.add_css_class("vn-find-row");
-        b.append(&pic);
-        b.append(&text);
-        b.append(&page);
-        b.append(&add);
-        let row = gtk::ListBoxRow::new();
-        row.set_child(Some(&b));
-        row.set_activatable(ai::usable());
-        let repo = hit.source.repo.clone();
-        let r = Rc::new(Row { hit: RefCell::new(hit), row, about, pending: Cell::new(false) });
-        page.connect_clicked(move |b| {
-            let window = b.root().and_downcast::<gtk::Window>();
-            gtk::UriLauncher::new(&hub::page(&repo)).launch(window.as_ref(), None::<&gtk::gio::Cancellable>, |_| {});
-        });
-        add.connect_clicked({
-            let (me, r) = (Rc::downgrade(self), Rc::downgrade(&r));
-            move |b| {
-                if let (Some(me), Some(r)) = (me.upgrade(), r.upgrade()) {
-                    me.add(&r, Some(b));
-                }
-            }
-        });
-        r
-    }
-
-    /// Shows the size of a hit once its repo's sizes are known. One too big to download goes.
-    fn sized(&self, r: &Row) {
-        let mut hit = r.hit.borrow_mut();
-        let owner = hit.source.repo.split('/').next().unwrap_or_default().to_string();
-        let sizes = SIZES.with_borrow(|s| s.get(&hit.source.repo).map(|sizes| hub::mb(&hit.source, sizes)));
-        match sizes {
-            None => r.about.set_label(&owner),
-            Some(Some(mb)) if mb as u64 * 1_000_000 <= ai::install::MAX_FOUND => {
-                hit.source.mb = mb;
-                r.about.set_label(&format!("{owner}  ·  {mb}\u{a0}MB"));
-            }
-            // Gone since the search, or too big.
-            Some(_) => r.row.set_visible(false),
-        }
-    }
-
-    /// Reads the sizes of the next repos in line, as long as fewer than [`PARALLEL`] are read.
-    fn next_sizes(self: &Rc<Self>) {
-        if self.dialog.upgrade().is_none() {
-            self.queue.borrow_mut().clear();
-            return;
-        }
-        while self.reading.get() < PARALLEL {
-            let Some((repo, commit)) = self.queue.borrow_mut().pop_front() else { return };
+    fn next_sizes(&mut self) {
+        while self.reading < PARALLEL {
+            let Some((repo, commit)) = self.queue.pop_front() else { return };
             if SIZES.with_borrow(|s| s.contains_key(&repo)) {
                 continue;
             }
-            self.reading.set(self.reading.get() + 1);
-            let me = self.clone();
-            self.read_sizes(repo, commit, move |_| {
-                me.reading.set(me.reading.get() - 1);
-                me.next_sizes();
-            });
+            self.reading += 1;
+            off_thread(&self.tx, move || Msg::Sizes { result: hub::sizes(&repo, &commit), repo });
         }
     }
+}
 
-    fn read_sizes(self: &Rc<Self>, repo: String, commit: String, done: impl FnOnce(bool) + 'static) {
-        let me = self.clone();
-        let r = repo.clone();
-        off_thread(
-            move || hub::sizes(&r, &commit),
-            move |result| {
+/// Takes in the answers of the threads, and searches after typing. Gives true when it changed.
+pub fn poll(s: &mut Ui) -> bool {
+    let st = s.st.clone();
+    let mut add = None;
+    let mut note = None;
+    let Some(f) = finder(s) else { return false };
+    let mut dirty = false;
+    if f.due.is_some_and(|d| Instant::now() >= d) {
+        let w = f.search.text.clone();
+        f.run(w);
+        dirty = true;
+    }
+    while let Ok(msg) = f.rx.try_recv() {
+        dirty = true;
+        match msg {
+            Msg::Found { no, words, result } => {
+                if no != f.search_no {
+                    continue;
+                }
+                match result {
+                    Ok(hits) => {
+                        RESULTS.with_borrow_mut(|r| r.insert(words, hits.clone()));
+                        f.list(hits);
+                    }
+                    Err(e) => {
+                        // So the same words can be tried again.
+                        f.last.clear();
+                        f.show = Show::Message(error_text(e).to_string());
+                    }
+                }
+            }
+            Msg::Sizes { repo, result } => {
+                f.reading = f.reading.saturating_sub(1);
                 let ok = result.is_ok();
                 if let Ok(sizes) = result {
                     SIZES.with_borrow_mut(|s| s.insert(repo.clone(), sizes));
-                    if me.dialog.upgrade().is_some() {
-                        for row in me.rows.borrow().iter().filter(|row| row.hit.borrow().source.repo == repo) {
-                            me.sized(row);
-                        }
+                }
+                if f.adding.as_ref().is_some_and(|h| h.source.repo == repo) {
+                    let hit = f.adding.take();
+                    match (ok, hit.and_then(sized)) {
+                        (_, Some(h)) => add = Some(h),
+                        (false, None) => note = Some(t("That did not work. Try again.").to_string()),
+                        _ => {}
                     }
                 }
-                if me.dialog.upgrade().is_some() {
-                    done(ok);
-                }
-            },
-        );
-    }
-
-    /// Asks to download a hit, as soon as its size is known.
-    fn add(self: &Rc<Self>, r: &Rc<Row>, button: Option<&gtk::Button>) {
-        if !ai::usable() {
-            return;
+                f.next_sizes();
+            }
         }
-        if r.hit.borrow().source.mb == 0 {
-            if r.pending.replace(true) {
+    }
+    if let Some(n) = note {
+        s.toast(n);
+    }
+    if let Some(hit) = add {
+        let v = st.found_voice(&hit.source, &picture(&st, &hit.source.name));
+        super::ai::offer_found(s, v);
+    }
+    dirty
+}
+
+/// Something is on its way: the window checks back soon.
+pub fn busy(s: &Ui) -> bool {
+    s.dialogs.iter().any(
+        |d| matches!(d, Dialog::FindVoices(f) if f.due.is_some() || f.reading > 0 || matches!(f.show, Show::Loading)),
+    )
+}
+
+/// The hit with its size, once its repo's sizes are known. None when it is gone or too big.
+fn sized(mut hit: hub::Hit) -> Option<hub::Hit> {
+    let mb = SIZES.with_borrow(|s| s.get(&hit.source.repo).map(|sizes| hub::mb(&hit.source, sizes)))??;
+    if mb as u64 * 1_000_000 > ai::install::MAX_FOUND {
+        return None;
+    }
+    hit.source.mb = mb;
+    Some(hit)
+}
+
+/// Asks to download a hit, as soon as its size is known.
+fn add(s: &mut Ui, hit: &hub::Hit) {
+    if !ai::usable() {
+        return;
+    }
+    match sized(hit.clone()) {
+        Some(h) => {
+            let st = s.st.clone();
+            let v = st.found_voice(&h.source, &picture(&st, &h.source.name));
+            super::ai::offer_found(s, v);
+        }
+        None => {
+            let Some(f) = finder(s) else { return };
+            if SIZES.with_borrow(|x| x.contains_key(&hit.source.repo)) {
                 return;
             }
-            let (repo, commit) = {
-                let s = &r.hit.borrow().source;
-                (s.repo.clone(), s.commit.clone())
-            };
-            if let Some(b) = button {
-                b.set_sensitive(false);
-            }
-            let (me, r, b) = (self.clone(), r.clone(), button.cloned());
-            self.read_sizes(repo, commit, move |ok| {
-                r.pending.set(false);
-                if let Some(b) = &b {
-                    b.set_sensitive(true);
-                }
-                if r.hit.borrow().source.mb > 0 && r.row.is_visible() {
-                    me.add(&r, None);
-                } else if !ok {
-                    me.st.notify(crate::state::Change::Notice(t("That did not work. Try again.").into()));
-                }
-            });
-            return;
+            f.adding = Some(hit.clone());
+            let (repo, commit) = (hit.source.repo.clone(), hit.source.commit.clone());
+            f.reading += 1;
+            off_thread(&f.tx, move || Msg::Sizes { result: hub::sizes(&repo, &commit), repo });
         }
-        let Some(dialog) = self.dialog.upgrade() else { return };
-        let source = r.hit.borrow().source.clone();
-        let v = self.st.found_voice(&source, &picture(&self.st, &source.name));
-        super::ai::offer_found(&self.st, &dialog, v);
     }
 }
 
@@ -430,16 +273,205 @@ fn error_text(e: hub::Error) -> &'static str {
     }
 }
 
-/// Runs `work` on its own thread and hands the result to `done` on the main thread.
-fn off_thread<T: Send + 'static>(
-    work: impl FnOnce() -> Result<T, hub::Error> + Send + 'static,
-    done: impl FnOnce(Result<T, hub::Error>) + 'static,
-) {
-    let (tx, rx) = async_channel::bounded(1);
-    std::thread::spawn(move || {
-        let _ = tx.send_blocking(work());
-    });
-    glib::spawn_future_local(async move {
-        done(rx.recv().await.unwrap_or(Err(hub::Error::Offline)));
-    });
+pub fn view(s: &Ui, _cx: &mut Cx<Ui>, p: &Pal, f: &FindVoices, key: &str, size: (f32, f32)) -> El {
+    let close = |s: &mut Ui| s.close_dialog();
+    let field = text_input(&f.search, ty::BODY)
+        .key("fv-search")
+        .single_line()
+        .label(t("Search Hugging Face").to_string())
+        .placeholder(t("Search Hugging Face").to_string(), p.faint)
+        .color(p.text)
+        .grow(1.0)
+        .on_edit(search_edit)
+        .on_input_change(|s: &mut Ui, _tx: &mut Tx| {
+            if let Some(f) = finder(s) {
+                f.due = Some(Instant::now() + TYPING);
+            }
+        })
+        .on_submit(|s: &mut Ui, _tx: &mut Tx| {
+            if let Some(f) = finder(s) {
+                let w = f.search.text.clone();
+                f.run(w);
+            }
+        })
+        // Escape empties the search first, a second one closes the dialog.
+        .on_input_key(|s: &mut Ui, ev: &rune::KeyEvent, _tx: &mut Tx| {
+            if !matches!(ev.key, rune::Key::Escape) {
+                return false;
+            }
+            match finder(s) {
+                Some(f) if !f.search.text.is_empty() => {
+                    f.search.replace_text("");
+                    f.due = Some(Instant::now());
+                }
+                _ => s.close_dialog(),
+            }
+            true
+        });
+    let usable = ai::usable();
+    let body = match &f.show {
+        Show::Start => col()
+            .w_full()
+            .grow(1.0)
+            .gap(10.0)
+            .center()
+            .child(s.pics.view("robot", 80.0))
+            .child(text(t("Find more AI voices").to_string()).font(ty::TITLE).color(p.text))
+            .child(
+                text(t("Type the name of a character, like Mario or Shrek.").to_string()).font(ty::BODY).color(p.dim),
+            ),
+        Show::Loading => col()
+            .w_full()
+            .grow(1.0)
+            .gap(12.0)
+            .center()
+            .child(widgets::spinner(p, 32.0))
+            .child(text(t("Searching Hugging Face…").to_string()).font(ty::BODY).color(p.dim)),
+        Show::Message(m) => col()
+            .w_full()
+            .grow(1.0)
+            .px(24.0)
+            .center()
+            .child(text(m.clone()).font(ty::BODY).color(p.dim).wrap().align(rune::Align::Center)),
+        Show::Results(hits) => {
+            let mut list = col().key("fv-list").role("list").w_full().gap(2.0);
+            for (i, hit) in hits.iter().enumerate() {
+                let owner = hit.source.repo.split('/').next().unwrap_or_default().to_string();
+                let sizes = SIZES.with_borrow(|x| x.get(&hit.source.repo).map(|sz| hub::mb(&hit.source, sz)));
+                let about = match sizes {
+                    None => owner,
+                    Some(Some(mb)) if mb as u64 * 1_000_000 <= ai::install::MAX_FOUND => {
+                        format!("{owner}  ·  {mb}\u{a0}MB")
+                    }
+                    // Gone since the search, or too big.
+                    Some(_) => continue,
+                };
+                let mut under = row().gap(10.0).center_y().child(text(about).font(ty::SMALL).color(p.dim).truncate());
+                if hit.likes > 0 {
+                    under = under.child(
+                        row()
+                            .gap(4.0)
+                            .center_y()
+                            .help(fill(t("{} people like this on Hugging Face"), &[&hit.likes.to_string()]))
+                            .child(icons::line("heart", 12.0, p.danger))
+                            .child(text(hit.likes.to_string()).font(ty::SMALL).color(p.dim)),
+                    );
+                }
+                let repo = hit.source.repo.clone();
+                let (h1, h2) = (hit.clone(), hit.clone());
+                let pending = f
+                    .adding
+                    .as_ref()
+                    .is_some_and(|a| a.source.file == hit.source.file && a.source.repo == hit.source.repo);
+                let mut add_b = el()
+                    .key(format!("fv-add-{i}"))
+                    .role("button")
+                    .label(t("Add this voice").to_string())
+                    .help(t("Add this voice").to_string())
+                    .size(34.0, 34.0)
+                    .radius(17.0)
+                    .center()
+                    .child(if pending {
+                        widgets::spinner(p, 16.0)
+                    } else {
+                        icons::line("plus", 16.0, rune::Color::WHITE)
+                    });
+                add_b = if usable {
+                    widgets::glow(add_b.fill(p.accent).linear_gradient(widgets::GRAD_ANGLE, widgets::grad(p)), p, 0.5)
+                        .on_press(move |s: &mut Ui| add(s, &h1))
+                } else {
+                    add_b.fill(p.well).disabled(true)
+                };
+                let mut r = row()
+                    .key(format!("fv-hit-{i}"))
+                    .role("listitem")
+                    .label(hit.source.name.clone())
+                    .focusable(usable)
+                    .w_full()
+                    .min_h(58.0)
+                    .px(8.0)
+                    .gap(10.0)
+                    .center_y()
+                    .radius(12.0)
+                    .hover_fill(p.card)
+                    .child(s.pics.view(&picture(&s.st, &hit.source.name), 40.0))
+                    .child(
+                        col()
+                            .grow(1.0)
+                            .min_w(0.0)
+                            .gap(3.0)
+                            .child(
+                                text(hit.source.name.clone())
+                                    .font(ty::LABEL)
+                                    .color(p.text)
+                                    .truncate()
+                                    .help(format!("{}\n{}/{}", hit.source.name, hit.source.repo, hit.source.file)),
+                            )
+                            .child(under),
+                    )
+                    .child(
+                        widgets::icon_button(p, format!("fv-page-{i}"), "globe", t("Open on Hugging Face"))
+                            .on_press_tx(move |_s: &mut Ui, tx: &mut Tx| {
+                                let _ = tx.open_url(&hub::page(&repo));
+                            }),
+                    )
+                    .child(add_b);
+                if usable {
+                    r = r.on_press(move |s: &mut Ui| add(s, &h2));
+                }
+                list = list.child(
+                    r.transition(Transition::offset(0.0, 12.0).combined(Transition::opacity()))
+                        .transition_motion(motion::GLIDE, motion::SNAP_EXIT)
+                        .enter_delay((i as f32 * 0.03).min(0.3)),
+                );
+            }
+            col()
+                .key("fv-scroll")
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .scroll(ScrollSpec::default())
+                .scroll_edge_fade(12.0)
+                .child(list)
+        }
+    };
+    let mut c = col().w_full().h((size.1 * 0.85).min(640.0)).px(16.0).pb(12.0).gap(8.0).child(
+        row()
+            .w_full()
+            .h(42.0)
+            .px(12.0)
+            .gap(8.0)
+            .center_y()
+            .radius(12.0)
+            .fill(p.well)
+            .border(1.0, p.accent.alpha(0.6))
+            .child(icons::line("search", 16.0, p.faint))
+            .child(field),
+    );
+    // Without a graphics card for them, nothing here would play.
+    if !usable {
+        c = c.child(
+            text(t("AI voices need an NVIDIA or AMD graphics card, or Run on the processor in Settings.").to_string())
+                .font(ty::SMALL)
+                .color(p.warn)
+                .wrap(),
+        );
+    }
+    c = c.child(body).child(
+        text(t("Voices people made and shared on Hugging Face. Some sound great, some do not.").to_string())
+            .font(ty::SMALL)
+            .color(p.faint)
+            .wrap()
+            .align(rune::Align::Center)
+            .w_full(),
+    );
+    widgets::dialog_frame(
+        p,
+        key,
+        540.0,
+        size.1 * 0.92,
+        true,
+        col().w_full().child(widgets::dialog_title(p, t("Find AI voices"), close)).child(c),
+        close,
+    )
 }

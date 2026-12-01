@@ -20,8 +20,8 @@ dependencies are read off the binary: by `dpkg-shlibdeps` for the deb, by RPM
 on its own. Besides the libraries, they want PipeWire and WirePlumber running.
 
 The `.deb` is built twice, in Debian 13 and in Ubuntu 26.04, with a suffix on
-the version (`~deb13`, `~ubuntu26.04`), since each fits the GTK and libadwaita
-it was built against. Each gets an APT repository of its own: `deb/trixie`
+the version (`~deb13`, `~ubuntu26.04`), since each fits the libraries it was
+built against. Each gets an APT repository of its own: `deb/trixie`
 and `deb/resolute`. The RPM is built on the current Fedora. The Rust of Debian
 13 is too old for the code, so the deb builds take Rust from rustup.
 
@@ -29,8 +29,8 @@ The Arch tarball (`voicenux-<version>-arch-x86_64.tar.zst`) is built on Arch.
 It holds a folder with the `make install` tree, for an AUR package
 `voicenux-bin`.
 
-The Flatpak (`voicenux-x86_64.flatpak`) is one bundle file on the GNOME runtime
-from Flathub, without the version in its name, so the README can link the one
+The Flatpak (`voicenux-x86_64.flatpak`) is one bundle file on the Freedesktop
+runtime from Flathub, without the version in its name, so the README can link the one
 of the latest release. Its manifest builds offline, from `cargo-sources.json`
 that `build-flatpak.sh` makes from `Cargo.lock` first. That is how Flathub
 wants Rust apps, so the same manifest can go there. In the sandbox, autostart

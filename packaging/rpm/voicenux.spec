@@ -15,17 +15,20 @@ License:        BSD-3-Clause AND MIT AND ISC AND CC0-1.0
 URL:            https://github.com/voicenux/voicenux
 Source0:        %{name}-%{version}.tar.gz
 
-BuildRequires:  cargo >= 1.88
-BuildRequires:  rust >= 1.88
+BuildRequires:  cargo >= 1.99
+BuildRequires:  rust >= 1.99
 BuildRequires:  clang-devel
 BuildRequires:  make
-BuildRequires:  pkgconfig(gtk4) >= 4.16
-BuildRequires:  pkgconfig(libadwaita-1) >= 1.7
+BuildRequires:  pkgconfig(xkbcommon)
+BuildRequires:  pkgconfig(wayland-client)
 BuildRequires:  pkgconfig(libpipewire-0.3)
-BuildRequires:  /usr/bin/glib-compile-resources
 
 Requires:       pipewire
 Requires:       wireplumber
+# The window draws with Vulkan, which Rune loads at run time, and reads keys on X11 through
+# libxkbcommon-x11.
+Requires:       vulkan-loader
+Requires:       libxkbcommon-x11
 Recommends:     xdg-desktop-portal
 
 %description

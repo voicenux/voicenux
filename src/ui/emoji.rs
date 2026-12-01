@@ -1,26 +1,22 @@
-//! The picture picker: all Fluent emoji in a grid, with a search in English, German and the
-//! language of the user.
+//! The pictures: all Fluent emoji with their names, a search in English, German and the language
+//! of the user, and a good picture for a sound by its name.
 
-use std::cell::RefCell;
 use std::collections::HashMap;
-use std::rc::Rc;
 use std::sync::OnceLock;
 
-use adw::prelude::*;
-
-use super::{fold, icon, label, load_picture, popup, smooth_scroll};
-use crate::i18n::{CATALOGS, language, t};
+use super::fold;
+use crate::i18n::{CATALOGS, language};
 
 /// One picture of `data/emoji.tsv`.
-struct Emoji {
-    id: &'static str,
+pub struct Emoji {
+    pub id: &'static str,
     /// In the language of the user.
-    name: &'static str,
+    pub name: &'static str,
     /// Names and keywords in English, German and the language of the user, folded for search.
     words: String,
 }
 
-fn index() -> &'static [Emoji] {
+pub fn index() -> &'static [Emoji] {
     static INDEX: OnceLock<Vec<Emoji>> = OnceLock::new();
     INDEX.get_or_init(|| {
         // Each line has the id, then a name and the words in English and each language of
@@ -43,7 +39,7 @@ fn index() -> &'static [Emoji] {
     })
 }
 
-fn find(id: &str) -> Option<&'static Emoji> {
+pub fn find(id: &str) -> Option<&'static Emoji> {
     static BY_ID: OnceLock<HashMap<&'static str, &'static Emoji>> = OnceLock::new();
     BY_ID.get_or_init(|| index().iter().map(|e| (e.id, e)).collect()).get(id).copied()
 }
@@ -174,140 +170,15 @@ fn squeeze(w: &str) -> String {
     out
 }
 
-/// A button showing a picture. Clicking it opens a grid of all pictures to choose from.
-pub fn icon_picker(current: &str, size: i32, on_pick: impl Fn(&str) + 'static) -> gtk::MenuButton {
-    let button = gtk::MenuButton::new();
-    button.set_child(Some(&icon(current, size)));
-    button.set_tooltip_text(Some(t("Change picture")));
-    let popover = gtk::Popover::new();
-    popup::menu(&popover);
-    button.set_popover(Some(&popover));
-    // The grid is made on the first open: there are many pickers, and most never open.
-    let on_pick: Rc<dyn Fn(&str)> = Rc::new(on_pick);
-    button.set_create_popup_func(move |b| {
-        if popover.child().is_none() {
-            popover.set_child(Some(&grid(&popover, b, size, on_pick.clone())));
-        }
-    });
-    button
-}
-
-fn grid(popover: &gtk::Popover, button: &gtk::MenuButton, size: i32, on_pick: Rc<dyn Fn(&str)>) -> gtk::Box {
-    let search = gtk::SearchEntry::new();
-    search.set_placeholder_text(Some(t("Search emojis")));
-    search.set_margin_bottom(8);
-
-    let ids: Vec<&str> = index().iter().map(|e| e.id).collect();
-    let query: Rc<RefCell<Vec<String>>> = Rc::default();
-    let filter = gtk::CustomFilter::new({
-        let query = query.clone();
-        move |item| {
-            let Some(id) = item.downcast_ref::<gtk::StringObject>().map(|s| s.string()) else { return false };
-            let q = query.borrow();
-            q.is_empty() || find(&id).is_some_and(|e| q.iter().all(|w| e.words.contains(w.as_str())))
-        }
-    });
-    let model = gtk::FilterListModel::new(Some(gtk::StringList::new(&ids)), Some(filter.clone()));
-
-    // Only the pictures on screen are loaded, and not kept: all of them would take a lot of memory.
-    let factory = gtk::SignalListItemFactory::new();
-    factory.connect_setup(|_, item| {
-        let img = gtk::Image::new();
-        img.set_pixel_size(40);
-        item.downcast_ref::<gtk::ListItem>().expect("a list item").set_child(Some(&img));
-    });
-    factory.connect_bind(|_, item| {
-        let item = item.downcast_ref::<gtk::ListItem>().expect("a list item");
-        let (Some(img), Some(id)) = (
-            item.child().and_downcast::<gtk::Image>(),
-            item.item().and_downcast::<gtk::StringObject>().map(|s| s.string()),
-        ) else {
-            return;
-        };
-        img.set_paintable(Some(&load_picture(&id)));
-        img.set_tooltip_text(find(&id).map(|e| e.name));
-    });
-    let view = gtk::GridView::new(Some(gtk::NoSelection::new(Some(model.clone()))), Some(factory));
-    view.add_css_class("vn-emoji-grid");
-    view.set_min_columns(6);
-    view.set_max_columns(8);
-    view.set_single_click_activate(true);
-
-    let pick: Rc<dyn Fn(&str)> = Rc::new({
-        let (popover, button) = (popover.downgrade(), button.downgrade());
-        move |id: &str| {
-            if let (Some(popover), Some(button)) = (popover.upgrade(), button.upgrade()) {
-                button.set_child(Some(&icon(id, size)));
-                popover.popdown();
-            }
-            on_pick(id);
-        }
-    });
-    view.connect_activate({
-        let pick = pick.clone();
-        move |v, pos| {
-            if let Some(id) = v.model().and_then(|m| m.item(pos)).and_downcast::<gtk::StringObject>() {
-                pick(&id.string());
-            }
-        }
-    });
-
-    let scroll = gtk::ScrolledWindow::builder()
-        .hscrollbar_policy(gtk::PolicyType::Never)
-        .min_content_height(360)
-        .min_content_width(440)
-        .child(&view)
-        .build();
-    smooth_scroll(&scroll);
-    let none = label(t("No pictures found"), &["dim-label"]);
-    let results = gtk::Stack::new();
-    results.add_named(&scroll, Some("grid"));
-    results.add_named(&none, Some("none"));
-
-    search.connect_search_changed({
-        let (model, results, scroll) = (model.clone(), results.clone(), scroll.clone());
-        move |s| {
-            *query.borrow_mut() = fold(&s.text()).split_whitespace().map(String::from).collect();
-            filter.changed(gtk::FilterChange::Different);
-            results.set_visible_child_name(if model.n_items() == 0 { "none" } else { "grid" });
-            scroll.vadjustment().set_value(0.0);
-        }
-    });
-    // Enter takes the first picture found.
-    search.connect_activate(move |_| {
-        if let Some(id) = model.item(0).and_downcast::<gtk::StringObject>() {
-            pick(&id.string());
-        }
-    });
-    popover.connect_map({
-        let search = search.clone();
-        move |_| {
-            search.grab_focus();
-        }
-    });
-    popover.connect_closed({
-        let search = search.clone();
-        move |_| search.set_text("")
-    });
-
-    let b = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    b.set_margin_top(10);
-    b.set_margin_bottom(10);
-    b.set_margin_start(10);
-    b.set_margin_end(10);
-    b.append(&search);
-    b.append(&results);
-    b
+/// The pictures whose names or keywords have all words of `query`, in their order.
+pub fn search(query: &str) -> Vec<&'static str> {
+    let q: Vec<String> = fold(query).split_whitespace().map(String::from).collect();
+    index().iter().filter(|e| q.iter().all(|w| e.words.contains(w.as_str()))).map(|e| e.id).collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn search(q: &str) -> Vec<&'static str> {
-        let q: Vec<String> = fold(q).split_whitespace().map(String::from).collect();
-        index().iter().filter(|e| q.iter().all(|w| e.words.contains(w.as_str()))).map(|e| e.id).collect()
-    }
 
     #[test]
     fn every_picture_is_there() {

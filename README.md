@@ -72,7 +72,7 @@ curl -fsSLO https://github.com/voicenux/voicenux/releases/latest/download/voicen
 make && sudo make install
 ```
 
-Needs Rust, Clang, PipeWire, GTK 4.16 and libadwaita 1.7 or newer, with their development files.
+Needs Rust 1.99 or newer, Clang, PipeWire, libxkbcommon and Wayland, with their development files, and a Vulkan driver.
 
 </details>
 

@@ -21,8 +21,15 @@
 
 ## Project
 
-- Rust with GTK 4 and libadwaita. App ID `io.github.voicenux.Voicenux`. Do not change it: the
-  desktop file, the shortcut portal and the tray all hang on it.
+- Rust with Rune (anomalyco/rune) for the window. Rune is pre-release: `Cargo.toml` pins one
+  commit of its `dev` branch, for `rune`, `rune-notify` and every `[patch.crates-io]` line Rune's
+  README asks for. Bump them all together. App ID `io.github.voicenux.Voicenux`. Do not change
+  it: the desktop file, the Wayland app id, the shortcut portal and the tray all hang on it.
+- The UI is `src/ui/`: Rune hands one `Ui` to `view` and to every handler, and `State` (`st` in
+  it) is the app. Changes of `st` go into a queue that `ui::poll` takes in each turn. There is no
+  GLib: `src/exec.rs` runs futures and timers on the UI thread from `poll`, threads wake the
+  window with `exec::wake`. `src/instance.rs` keeps one Voicenux: a later `voicenux toggle` hands
+  its command over a socket in `$XDG_RUNTIME_DIR`. `src/res.rs` holds the pictures built in.
 - `src/dsp/` is the sound: every effect is an `Effect`. It runs on PipeWire's realtime thread, so
   `process` never allocates, locks, frees, logs or does file I/O. Allocate in `new`. New things
   reach the realtime side through `RtCmd`, old ones leave through `Trash` (`src/audio/rt.rs`).
@@ -73,24 +80,27 @@
   are in `data/emoji`, small, for the picture picker; `data/emoji.tsv` has their names in every
   language for the search. `make emoji` makes both again; run it after `make icons`.
 - The sidebar, the settings and the list of keys use Lucide icons (ISC) instead: plain lines in
-  the text color, made by `ui::line_icon`. Colored tiles behind them were tried and dropped. They
-  are paths in `data/lucide/icons.tsv`, drawn by `ui/glyph.rs`. Add new ones to `NAMES` in
+  the text color, made by `ui::icons::line`. Colored tiles behind them were tried and dropped.
+  They are paths in `data/lucide/icons.tsv`, made Rune icons by `ui/icons.rs`. Add new ones to `NAMES` in
   `scripts/fetch-lucide.py` and run `make lucide`.
 - Look: colorful and Voicemod-like is wanted: the Fluent Emoji 3D pictures, the blue gradient
   (deep blue to cyan), glow and lively animations. A flat libadwaita look, a game-icons look and
   a violet to pink gradient were tried and dropped again. No wiggle animations. Do not redesign
   without being asked.
-- GTK 4.24 picks the curve of a CSS transition by property, not by its place in the list. So use
-  one curve per `transition` list, and springy curves only for transform alone. Otherwise a
-  shadow can overshoot to a negative blur and GTK crashes.
-- Rings and glows of tiles that move (voice cards, sound pads) stay inside the tile: use `inset`
-  shadows. Shadows that reach out of a moving tile left broken bits on NVIDIA at 130 % scale.
-- Header bars keep their middle free, so the window can be dragged there. Page tools like the
-  search (`ui::search_field`) sit at the start, in line with the page below; a tool is a button
-  with a label, not a bare icon, where there is room.
-- Every popover goes through `popup::menu`: it bounces open, and a click next to it still does
-  what it hits, like on other desktops. Right-click menus use `popup::context`. A click next to a
-  dialog closes it; a dialog that would lose something sets `can_close` to false or `vn-stay`.
+- The building blocks are in `ui/widgets.rs` (buttons, pills, switches, sliders, the search
+  field, menus, dialogs, notes) and the colors in `ui/theme.rs`. Use them, not new looks.
+- Motion lives in `theme::motion` (springs, page and card transitions, the grid wave);
+  `widgets::lift` grows cards under the pointer. Give siblings keys when a child may come
+  before them, or they fade in again. Check motion with Rune's `--strip` frames.
+- The tool row of a page keeps its free end for dragging the window (`window_drag`). Page tools
+  like the search (`widgets::search_field`) sit at the start, in line with the page below; a tool
+  is a button with a label, not a bare icon, where there is room.
+- Menus are drawn in the window (`widgets::open_menu`): they pop open, and a click next to one
+  still does what it hits, like on other desktops. Right-click menus open at the pointer. Each
+  dialog is one `ui::dialogs::Dialog`; a click next to it closes it, a dialog that would lose
+  something passes `click_outside: false` to `widgets::dialog_frame`.
+- Rune draws a frame only when `poll` says something changed: return true only then. Text fields
+  of dialogs bind with `on_edit(fn)`, a plain function that finds the dialog on top.
 - Background sounds are real recordings: CC0 loops from Freesound in `data/ambience`, built into the
   app and listed in its `SOURCES.md`. `scripts/ambience.sh` cuts and levels them; add new ones
   there. Sounds made in code were tried and dropped: they sounded fake. Starter sounds come from
@@ -114,12 +124,16 @@
 - Never test with injected input (XTest, ydotool, remote desktop portal). Drive the app with its
   own commands instead: `voicenux open <page>`, `voicenux voice <id>`, `voicenux sound <id>`.
 - `voicenux --dialog keys|about|discord|trim:SOUND|find:WORDS|find-voices:WORDS|tour:PAGE:STEP|welcome:STEP`
-  opens a dialog, the MyInstants or Hugging Face search or the tips of a page from one step on, for screenshots. Menus are popups of
-  their own, `--snapshot` does not see them.
-- For screenshots, `voicenux --snapshot file.png` renders the window into a PNG. It needs a desktop
-  that draws frames: on a locked screen, run Voicenux in `kwin_wayland --virtual` with its own
-  `dbus-daemon` and `GTK_A11Y=none`. `LANGUAGE=en` for English. A fake microphone fed by `pw-play`
-  makes the meters move. Round the corners and add a shadow with ImageMagick for the README.
+  opens a dialog, the MyInstants or Hugging Face search or the tips of a page from one step on, in
+  the running Voicenux, for screenshots.
+- Rune renders without a window: `voicenux --snap file.png --scene voices|soundboard|voicelab|settings|advanced|keys|about|discord|welcome|tips --size 1180x760 --at 1`
+  (pictures decode in the first second). `--script file.json` clicks and types, `--tree` dumps
+  the elements. It starts a `State` of its own: give it a private `HOME` and `XDG_*`, and no
+  PipeWire (`unshare -rnmpf`), so it touches neither your config nor the real graph.
+- A real window for screenshots: Voicenux in `kwin_wayland --virtual` with its own `dbus-daemon`,
+  PipeWire and `XDG_RUNTIME_DIR`, and `spectacle -b -n -f -o file.png`. `LANGUAGE=en` for English.
+  A fake microphone fed by `pw-play` makes the meters move. Round the corners and add a shadow
+  with ImageMagick for the README.
 
 ## Releases
 

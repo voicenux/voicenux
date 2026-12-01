@@ -19,8 +19,8 @@ jobs:
   deb:
     name: Debian package (${{ matrix.name }})
     runs-on: ubuntu-latest
-    # The package depends on the GTK and libadwaita it was built against, so
-    # each distribution gets a build and an APT repository of its own.
+    # The package depends on the libraries it was built against, so each
+    # distribution gets a build and an APT repository of its own.
     strategy:
       matrix:
         include:
@@ -41,7 +41,7 @@ jobs:
           apt-get update -qq
           apt-get install -y --no-install-recommends \
             ca-certificates curl git make clang libclang-dev pkg-config dpkg-dev \
-            libgtk-4-dev libadwaita-1-dev libpipewire-0.3-dev libglib2.0-dev-bin
+            libxkbcommon-dev libwayland-dev libpipewire-0.3-dev
 
       # The Rust of Debian 13 is too old for the code (1.88 or newer).
       - name: Install Rust
@@ -87,8 +87,7 @@ jobs:
         run: |
           dnf install -y --setopt=install_weak_deps=False \
             git make tar gzip rpm-build rpm-sign cargo rust clang-devel \
-            'pkgconfig(gtk4)' 'pkgconfig(libadwaita-1)' 'pkgconfig(libpipewire-0.3)' \
-            /usr/bin/glib-compile-resources
+            'pkgconfig(xkbcommon)' 'pkgconfig(wayland-client)' 'pkgconfig(libpipewire-0.3)'
 
       - uses: actions/checkout@v7
 
@@ -142,7 +141,7 @@ jobs:
     steps:
       - name: Install the build tools
         run: |
-          pacman -Syu --noconfirm --needed git base-devel rust clang gtk4 libadwaita pipewire zstd
+          pacman -Syu --noconfirm --needed git base-devel rust clang libxkbcommon wayland pipewire zstd
 
       - uses: actions/checkout@v7
 

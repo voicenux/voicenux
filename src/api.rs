@@ -26,7 +26,6 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use gtk::{gio, glib};
 use serde_json::{Value, json};
 use tungstenite::Message;
 
@@ -108,13 +107,13 @@ pub fn start(st: &St) {
     let (access, asked) = async_channel::unbounded::<Access>();
     let tx = Main { requests: tx, access };
     let clients: Clients = Arc::default();
-    glib::spawn_future_local({
+    crate::exec::spawn({
         let st = st.clone();
         async move {
             while let Ok(req) = rx.recv().await {
                 match slow(&st, &req.action, req.arg.as_deref()) {
                     Some(later) => {
-                        glib::spawn_future_local(async move {
+                        crate::exec::spawn(async move {
                             let _ = req.reply.send(later.await);
                         });
                     }
@@ -125,7 +124,7 @@ pub fn start(st: &St) {
             }
         }
     });
-    glib::spawn_future_local({
+    crate::exec::spawn({
         let st = st.clone();
         async move {
             while let Ok(a) = asked.recv().await {
@@ -217,7 +216,7 @@ pub fn start(st: &St) {
     // Sounds start and stop without a change: look ten times a second, while someone listens.
     let count = Cell::new(0);
     let st = st.clone();
-    glib::timeout_add_local(Duration::from_millis(100), move || {
+    crate::exec::interval(Duration::from_millis(100), move || {
         let n = clients.lock().unwrap_or_else(|e| e.into_inner()).len();
         if n != count.replace(n) {
             st.api.borrow_mut().clients = n;
@@ -228,7 +227,7 @@ pub fn start(st: &St) {
         } else {
             send(3, "playing", json!(st.playing_sounds()));
         }
-        glib::ControlFlow::Continue
+        true
     });
 }
 
@@ -1020,10 +1019,7 @@ fn png(name: &str) -> Option<Vec<u8>> {
     if name.is_empty() || !name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') {
         return None;
     }
-    ["icons", "emoji"].iter().find_map(|dir| {
-        let path = format!("{}/{dir}/{name}.png", crate::ui::RESOURCE);
-        gio::resources_lookup_data(&path, gio::ResourceLookupFlags::NONE).ok().map(|b| b.to_vec())
-    })
+    crate::res::picture(name).map(<[u8]>::to_vec)
 }
 
 /// "%20" back to a space, for names in a path.

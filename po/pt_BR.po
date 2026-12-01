@@ -2473,3 +2473,15 @@ msgstr "Agudo"
 
 msgid "There is no voice in this download that Voicenux can play."
 msgstr "Este download não tem nenhuma voz que o Voicenux consiga usar."
+
+msgid "Clear"
+msgstr "Limpar"
+
+msgid "Close"
+msgstr "Fechar"
+
+msgid "Name"
+msgstr "Nome"
+
+msgid "Sorted by name. Pick Your own order to move them."
+msgstr "Ordenado por nome. Escolha “Sua própria ordem” para movê-los."

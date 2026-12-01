@@ -1,39 +1,37 @@
 //! Finds sounds on MyInstants and adds them with one click. Before a search it shows the popular
-//! ones. Listening plays them in the headphones only.
+//! ones. Listening plays them in the headphones only. The work runs on threads; their answers
+//! come back through a channel that `poll` empties.
 
-use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, VecDeque};
-use std::rc::Rc;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
-use std::time::Duration;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::time::{Duration, Instant};
 
-use adw::prelude::*;
-use gtk::glib;
+use rune::{Color, Cx, El, ScrollSpec, TextEdit, Transition, Tx, col, el, row, text, text_input};
 
-use super::{clear, label, line_icon, smooth_scroll};
+use super::theme::{Pal, motion, ty};
+use super::widgets::{self, At, Item};
+use super::{Ui, icons};
 use crate::i18n::{fill, t};
 use crate::soundboard::online::{self, Found, Stats};
 use crate::soundboard::{RATE, SoundData, decode_bytes, level};
-use crate::state::{Change, St};
+use crate::state::St;
 
 /// A downloaded sound: the file to keep and the audio to play.
-type Audio = Rc<(Vec<u8>, Arc<SoundData>)>;
-type Waiting = Vec<Box<dyn FnOnce(Result<Audio, online::Error>)>>;
+type Audio = Arc<(Vec<u8>, Arc<SoundData>)>;
 
-/// MyInstants shows 36 sounds a page. A page with fewer than this was the last one: a few can go
-/// missing, like videos.
+/// MyInstants shows 36 sounds a page. A page with fewer than this was the last one.
 const FULL_PAGE: usize = 20;
-
 /// Sounds load ahead, so they play at once: the top of the list, what scrolls into sight and the
-/// one under the pointer, six at a time. One download takes up to a second, so one after the
-/// other was too slow.
-const AHEAD: i32 = 10;
+/// one under the pointer, six at a time.
+const AHEAD: usize = 10;
 const PARALLEL: usize = 6;
-/// The likes and views of each sound are on a page of their own: eight are read at a time, those
-/// in sight first. Three at a time took 9 s for a list of 36.
+/// The likes and views of each sound are on a page of their own: eight are read at a time.
 const NUMBERS_PARALLEL: usize = 8;
-/// How much audio stays in memory. A sound of a few seconds takes 1 to 2 MB, 30 s take 11 MB.
+/// How much audio stays in memory.
 const KEEP_BYTES: usize = 100 << 20;
+/// The pause after typing before it searches.
+const TYPING: Duration = Duration::from_millis(250);
 
 /// The ways to sort, with their names in the config.
 const SORTS: [(&str, &str); 5] = [
@@ -44,821 +42,826 @@ const SORTS: [(&str, &str); 5] = [
     ("az", "A to Z"),
 ];
 
-struct Finder {
-    st: St,
-    list: gtk::ListBox,
-    stack: gtk::Stack,
-    message: gtk::Label,
-    heading: gtk::Label,
-    last: RefCell<Option<String>>,
-    /// Counts searches, so an answer that comes late is dropped.
-    search_no: Cell<u32>,
-    /// Found sounds by search words. The popular ones are under "".
-    results: RefCell<HashMap<String, Vec<Found>>>,
-    /// Sounds downloaded lately, by file, the last one used at the back.
-    audio: RefCell<VecDeque<(String, Audio)>>,
-    /// Sounds on their way, with what waits for them.
-    pending: RefCell<HashMap<String, Waiting>>,
-    /// Likes and views of the sounds by their file, once their pages are read.
-    stats: RefCell<HashMap<String, Stats>>,
-    /// The rows shown, with their place in the order MyInstants gave.
-    rows: RefCell<HashMap<gtk::ListBoxRow, (usize, Rc<Found>)>>,
-    /// An index into [`SORTS`].
-    sort: Cell<usize>,
-    resort_soon: Cell<bool>,
-    /// The play button of the sound you hear, and which listen it is.
-    playing: RefCell<Option<gtk::Button>>,
-    listen_no: Cell<u32>,
-    /// The search words of the list shown, "" for the popular sounds.
-    shown: RefCell<String>,
-    /// Where each page starts in the list shown. Each page stays a block of its own, sorted in
-    /// itself: a sorted list that took in new sounds jumped around.
-    blocks: RefCell<Vec<usize>>,
-    /// Pages read for each search, and whether MyInstants has more.
-    pages: RefCell<HashMap<String, (u32, bool)>>,
-    /// The spinner under the list while the next page loads, and whether it loads.
-    more: adw::Spinner,
-    loading_more: Cell<bool>,
-    /// Sounds to load ahead, the next one first, and how many load right now. A new list starts a
-    /// new round: what still loads for the old one takes no place from it.
-    ahead: RefCell<VecDeque<Rc<Found>>>,
-    loading: Cell<usize>,
-    round: Cell<u32>,
-    /// Sounds whose numbers are still to read, the next one first, with the line that shows
-    /// them, and how many are read right now. They go by rounds too.
-    numbers: RefCell<VecDeque<(Rc<Found>, gtk::Box)>>,
-    reading: Cell<usize>,
-    in_sight_soon: Cell<bool>,
+/// Answers from the threads.
+enum Msg {
+    Searched { no: u32, query: String, page: u32, result: Result<Vec<Found>, online::Error> },
+    Stats { url: String, round: u32, result: Result<Stats, online::Error> },
+    Audio { url: String, result: Result<Audio, online::Error> },
+    Heard(Result<String, String>),
 }
 
-/// The panel, its search field to focus, and a callback to stop any preview.
-pub fn panel(st: &St) -> (gtk::Box, gtk::SearchEntry, Rc<dyn Fn()>) {
-    let search = gtk::SearchEntry::new();
-    search.set_placeholder_text(Some(t("Search MyInstants")));
-    // Searches while typing, after a short pause. Enter searches at once.
-    search.set_search_delay(250);
-    search.set_hexpand(true);
-    let top = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    top.set_margin_top(12);
-    top.set_margin_start(12);
-    top.set_margin_end(12);
-    top.set_margin_bottom(6);
-    top.append(&search);
-    top.append(&dictate_button(st, &search));
+/// What waits for a download.
+#[derive(Clone, Copy, PartialEq)]
+enum Want {
+    Listen(u32),
+    Add,
+}
 
-    let list = gtk::ListBox::new();
-    list.set_selection_mode(gtk::SelectionMode::None);
-    list.add_css_class("vn-find-list");
-    // Under the list while the next page loads. It loads by itself before the end comes in sight.
-    let more = adw::Spinner::new();
-    more.set_size_request(24, 24);
-    more.set_halign(gtk::Align::Center);
-    more.set_margin_top(10);
-    more.set_margin_bottom(14);
-    more.set_visible(false);
-    let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    content.append(&list);
-    content.append(&more);
-    let scroll =
-        gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).vexpand(true).child(&content).build();
-    smooth_scroll(&scroll);
+enum Show {
+    Loading,
+    Results,
+    Message(String),
+}
 
-    let message = label("", &["dim-label"]);
-    message.set_wrap(true);
-    message.set_justify(gtk::Justification::Center);
-    message.set_margin_start(24);
-    message.set_margin_end(24);
-    let spinner = adw::Spinner::new();
-    spinner.set_size_request(32, 32);
-    let searching = label(t("Searching MyInstants…"), &["dim-label"]);
-    let loading = gtk::Box::new(gtk::Orientation::Vertical, 12);
-    loading.set_valign(gtk::Align::Center);
-    loading.append(&spinner);
-    loading.append(&searching);
+pub struct Finder {
+    pub query: TextEdit,
+    /// When to search after typing.
+    due: Option<Instant>,
+    last: Option<String>,
+    /// Counts searches, so an answer that comes late is dropped.
+    search_no: u32,
+    /// Found sounds by search words. The popular ones are under "".
+    results: HashMap<String, Vec<Found>>,
+    /// The search words of the list shown, "" for the popular sounds.
+    shown: String,
+    show: Show,
+    heading: String,
+    /// Where each page starts in the list shown. Each page stays a block of its own, sorted in
+    /// itself: a sorted list that took in new sounds jumped around.
+    blocks: Vec<usize>,
+    /// Pages read for each search, and whether MyInstants has more.
+    pages: HashMap<String, (u32, bool)>,
+    loading_more: bool,
+    stats: HashMap<String, Stats>,
+    /// Sounds downloaded lately, by file, the last one used at the back.
+    audio: VecDeque<(String, Audio)>,
+    /// Downloads on their way, with what waits for them.
+    pending: HashMap<String, Vec<Want>>,
+    ahead: VecDeque<Found>,
+    loading: usize,
+    /// A new list starts a new round: what still loads for the old one takes no place from it.
+    round: u32,
+    numbers: VecDeque<Found>,
+    reading: usize,
+    /// The sound you hear, its listen number, and when it ends.
+    playing: Option<(String, u32, Instant)>,
+    listen_no: u32,
+    added: HashSet<String>,
+    sort: usize,
+    /// Listening to you for a spoken search, and turning it into words.
+    dictating: bool,
+    transcribing: bool,
+    opened: bool,
+    tx: Sender<Msg>,
+    rx: Receiver<Msg>,
+}
 
-    let stack = gtk::Stack::new();
-    stack.set_transition_type(gtk::StackTransitionType::Crossfade);
-    stack.set_vexpand(true);
-    stack.add_named(&loading, Some("loading"));
-    stack.add_named(&scroll, Some("results"));
-    stack.add_named(&message, Some("message"));
-
-    // How loud they play here. Added ones play at their own volume.
-    let volume = super::soundboard::volume_slider(st.config.borrow().find_volume as f64, 1.0, {
-        let st = st.clone();
-        move |v| st.set_find_volume(v as f32)
-    });
-    volume.set_tooltip_text(Some(t("Volume of the sounds here")));
-    volume.set_margin_top(8);
-    volume.set_margin_start(16);
-    volume.set_margin_end(16);
-
-    let credit = label(t("Sounds from MyInstants"), &["dim-label", "caption"]);
-    credit.set_margin_top(6);
-    credit.set_margin_bottom(10);
-
-    // What the list shows, and how it is sorted.
-    let heading = label("", &["vn-find-heading"]);
-    heading.set_xalign(0.0);
-    heading.set_hexpand(true);
-    heading.set_ellipsize(gtk::pango::EllipsizeMode::End);
-    let names: Vec<&str> = SORTS.iter().map(|(_, name)| t(name)).collect();
-    let sort = gtk::DropDown::from_strings(&names);
-    sort.set_tooltip_text(Some(t("Sort")));
-    sort.set_valign(gtk::Align::Center);
-    let chosen = SORTS.iter().position(|(id, _)| *id == st.config.borrow().sound_sort).unwrap_or(0);
-    sort.set_selected(chosen as u32);
-    let bar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    bar.add_css_class("vn-find-bar");
-    bar.append(&heading);
-    bar.append(&sort);
-
-    let panel = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    panel.add_css_class("vn-detail");
-    panel.add_css_class("vn-find");
-    panel.set_width_request(340);
-    panel.append(&top);
-    panel.append(&bar);
-    panel.append(&stack);
-    panel.append(&volume);
-    panel.append(&credit);
-
-    let finder = Rc::new(Finder {
-        st: st.clone(),
-        list,
-        stack,
-        message,
-        heading,
-        last: RefCell::new(None),
-        search_no: Cell::new(0),
-        results: RefCell::default(),
-        audio: RefCell::default(),
-        pending: RefCell::default(),
-        stats: RefCell::default(),
-        rows: RefCell::default(),
-        sort: Cell::new(chosen),
-        resort_soon: Cell::new(false),
-        playing: RefCell::default(),
-        listen_no: Cell::new(0),
-        shown: RefCell::default(),
-        pages: RefCell::default(),
-        blocks: RefCell::default(),
-        more,
-        loading_more: Cell::new(false),
-        ahead: RefCell::default(),
-        loading: Cell::new(0),
-        round: Cell::new(0),
-        numbers: RefCell::default(),
-        reading: Cell::new(0),
-        in_sight_soon: Cell::new(false),
-    });
-    // What scrolls into sight loads ahead too.
-    scroll.vadjustment().connect_value_changed({
-        let finder = Rc::downgrade(&finder);
-        move |adj| {
-            let Some(f) = finder.upgrade() else { return };
-            f.load_in_sight(adj);
-            // One screen before the end, so the next sounds are there when it comes.
-            if adj.value() + 2.0 * adj.page_size() >= adj.upper() {
-                f.load_more();
-            }
+impl Default for Finder {
+    fn default() -> Self {
+        let (tx, rx) = channel();
+        Finder {
+            query: TextEdit::new(""),
+            due: None,
+            last: None,
+            search_no: 0,
+            results: HashMap::new(),
+            shown: String::new(),
+            show: Show::Loading,
+            heading: String::new(),
+            blocks: vec![0],
+            pages: HashMap::new(),
+            loading_more: false,
+            stats: HashMap::new(),
+            audio: VecDeque::new(),
+            pending: HashMap::new(),
+            ahead: VecDeque::new(),
+            loading: 0,
+            round: 0,
+            numbers: VecDeque::new(),
+            reading: 0,
+            playing: None,
+            listen_no: 0,
+            added: HashSet::new(),
+            sort: 0,
+            dictating: false,
+            transcribing: false,
+            opened: false,
+            tx,
+            rx,
         }
+    }
+}
+
+/// Runs `work` on a thread and sends its answer back, waking the window.
+fn off_thread(tx: &Sender<Msg>, work: impl FnOnce() -> Msg + Send + 'static) {
+    let tx = tx.clone();
+    std::thread::spawn(move || {
+        let _ = tx.send(work());
+        crate::exec::wake();
     });
-    finder.list.set_sort_func({
-        let finder = Rc::downgrade(&finder);
-        move |a, b| finder.upgrade().map_or(std::cmp::Ordering::Equal, |f| f.order(a, b)).into()
-    });
-    // Enter on a row listens, like its play button. Clicks are the row's own, see `row`.
-    finder.list.connect_row_activated({
-        let finder = Rc::downgrade(&finder);
-        move |_, row| {
-            let Some(me) = finder.upgrade() else { return };
-            let found = me.rows.borrow().get(row).map(|(_, f)| f.clone());
-            let play = row.child().and_then(|b| b.first_child()).and_downcast::<gtk::Button>();
-            if let (Some(f), Some(play)) = (found, play) {
-                me.listen(&f, &play);
-            }
-        }
-    });
-    sort.connect_selected_notify({
-        let finder = finder.clone();
-        move |d| {
-            let i = (d.selected() as usize).min(SORTS.len() - 1);
-            finder.sort.set(i);
-            finder.st.config.borrow_mut().sound_sort = SORTS[i].0.into();
-            finder.st.save_later();
-            finder.list.invalidate_sort();
-        }
-    });
-    // The popular sounds load when the panel opens the first time, not when the app starts.
-    panel.connect_map({
-        let (finder, search) = (finder.clone(), search.clone());
-        move |_| finder.search(&search.text())
-    });
-    panel.connect_unmap({
-        let finder = Rc::downgrade(&finder);
-        move |_| {
-            if let Some(f) = finder.upgrade() {
-                f.stop_listen();
-            }
-        }
-    });
-    search.connect_search_changed({
-        let finder = finder.clone();
-        move |s| finder.search(&s.text())
-    });
-    let stop: Rc<dyn Fn()> = Rc::new({
-        let finder = Rc::downgrade(&finder);
-        move || {
-            if let Some(f) = finder.upgrade() {
-                f.stop_listen();
-            }
-        }
-    });
-    search.connect_activate(move |s| finder.search(&s.text()));
-    (panel, search, stop)
 }
 
 impl Finder {
-    fn stop_listen(&self) {
-        self.listen_no.set(self.listen_no.get() + 1);
-        if let Some(old) = self.playing.take() {
-            old.set_icon_name("media-playback-start-symbolic");
-        }
-        self.st.stop_preview();
+    /// Something is on its way: the window checks back soon.
+    pub fn busy(&self) -> bool {
+        self.due.is_some()
+            || self.playing.is_some()
+            || !self.pending.is_empty()
+            || self.reading > 0
+            || self.loading_more
+            || self.dictating
+            || self.transcribing
+            || matches!(self.show, Show::Loading) && self.opened
     }
 
-    fn search(self: &Rc<Self>, text: &str) {
+    /// The panel opened: the popular sounds load the first time, not when the app starts.
+    pub fn opened(&mut self, st: &St) {
+        if !self.opened {
+            self.opened = true;
+            self.sort = SORTS.iter().position(|(id, _)| *id == st.config.borrow().sound_sort).unwrap_or(0);
+        }
+        self.query.focused = true;
+        let q = self.query.text.clone();
+        self.search(q);
+    }
+
+    /// Searches for these words, as if typed.
+    pub fn search_for(&mut self, st: &St, words: &str) {
+        self.query.replace_text(words);
+        self.opened(st);
+    }
+
+    fn search(&mut self, text: String) {
+        self.due = None;
         let query = text.trim().to_string();
-        if self.last.borrow().as_deref() == Some(query.as_str()) {
+        if self.last.as_deref() == Some(query.as_str()) {
             return;
         }
-        self.last.replace(Some(query.clone()));
-        let no = self.search_no.get() + 1;
-        self.search_no.set(no);
+        self.last = Some(query.clone());
+        self.search_no += 1;
+        let no = self.search_no;
         // Without a search: the popular sounds.
         let query = if query.chars().count() < 2 { String::new() } else { query };
-        if let Some(found) = self.results.borrow().get(&query).cloned() {
-            self.show(&query, found);
+        if let Some(found) = self.results.get(&query).cloned() {
+            self.list(&query, found);
             return;
         }
-        self.loading_more.set(false);
-        self.more.set_visible(false);
-        self.stack.set_visible_child_name("loading");
-        let me = self.clone();
+        self.loading_more = false;
+        self.show = Show::Loading;
         let q = query.clone();
-        off_thread(
-            move || if q.is_empty() { online::popular(1) } else { online::search(&q, 1) },
-            move |r| {
-                if me.search_no.get() != no {
-                    return;
-                }
-                match r {
-                    Ok(found) => {
-                        me.pages.borrow_mut().insert(query.clone(), (1, found.len() >= FULL_PAGE));
-                        me.results.borrow_mut().insert(query.clone(), found.clone());
-                        me.show(&query, found);
-                    }
-                    Err(e) => {
-                        // So the same words can be tried again.
-                        me.last.replace(None);
-                        me.say(error_text(e));
-                    }
-                }
-            },
-        );
+        off_thread(&self.tx, move || {
+            let result = if q.is_empty() { online::popular(1) } else { online::search(&q, 1) };
+            Msg::Searched { no, query: q, page: 1, result }
+        });
     }
 
-    fn say(&self, text: &str) {
-        self.message.set_label(text);
-        self.stack.set_visible_child_name("message");
+    fn stop_listen(&mut self, st: &St) {
+        self.listen_no += 1;
+        if self.playing.take().is_some() {
+            st.stop_preview();
+        }
     }
 
-    fn show(self: &Rc<Self>, query: &str, found: Vec<Found>) {
-        self.stop_listen();
-        clear(&self.list);
-        self.rows.borrow_mut().clear();
-        self.shown.replace(query.to_string());
-        self.loading_more.set(false);
-        self.more.set_visible(false);
-        self.blocks.replace(vec![0]);
+    /// Shows a new list.
+    fn list(&mut self, query: &str, found: Vec<Found>) {
+        self.playing = None;
+        self.shown = query.to_string();
+        self.loading_more = false;
+        self.blocks = vec![0];
         if found.is_empty() {
-            self.heading.set_label("");
-            self.say(t("No sounds found. Try other words."));
+            self.heading.clear();
+            self.show = Show::Message(t("No sounds found. Try other words.").to_string());
             return;
         }
-        let heading = if query.is_empty() {
+        self.heading = if query.is_empty() {
             t("Popular on MyInstants").to_string()
         } else {
             fill(t("{} sounds"), &[&found.len().to_string()])
         };
-        self.heading.set_label(&heading);
-        let waiting = self.append(found, 0);
-        self.list.invalidate_sort();
-        self.stack.set_visible_child_name("results");
-        // The sounds at the top load ahead, the first one first. Those of an older search wait no
-        // longer.
-        self.ahead.borrow_mut().clear();
-        self.round.set(self.round.get() + 1);
-        self.loading.set(0);
-        for i in (0..AHEAD).rev() {
-            let found = self.list.row_at_index(i).and_then(|r| self.rows.borrow().get(&r).map(|(_, f)| f.clone()));
-            if let Some(f) = found {
-                self.load_ahead(f);
-            }
+        self.show = Show::Results;
+        // The sounds at the top load ahead, the first one first.
+        self.ahead.clear();
+        self.round += 1;
+        self.loading = 0;
+        let rows = self.rows();
+        for f in rows.iter().take(AHEAD).rev() {
+            self.load_ahead(f.clone());
         }
-        // The numbers in the order of the list as it is sorted.
-        let mut waiting: Vec<_> = waiting.into_iter().collect();
-        waiting.sort_by_key(|(_, line)| row_index(line));
-        self.numbers.replace(waiting.into());
-        self.reading.set(0);
+        self.numbers = rows.into_iter().filter(|f| !self.stats.contains_key(&f.url)).collect();
+        self.reading = 0;
         self.next_stats();
     }
 
-    /// Puts rows for `found` in the list, the first one at place `start` in the order MyInstants
-    /// gave. Returns the sounds whose numbers are not read yet.
-    fn append(self: &Rc<Self>, found: Vec<Found>, start: usize) -> VecDeque<(Rc<Found>, gtk::Box)> {
-        let mut waiting = VecDeque::new();
-        for (i, f) in found.into_iter().enumerate() {
-            let line = stats_line();
-            let row = self.row(&f, &line);
-            self.list.append(&row);
-            let f = Rc::new(f);
-            self.rows.borrow_mut().insert(row, (start + i, f.clone()));
-            match self.stats.borrow().get(&f.url) {
-                Some(s) => show_stats(&line, s),
-                None => waiting.push_back((f, line)),
-            }
-        }
-        waiting
+    /// The rows of the list shown, sorted: each page a block, sorted in itself.
+    fn rows(&self) -> Vec<Found> {
+        let Some(all) = self.results.get(&self.shown) else { return Vec::new() };
+        let mut v: Vec<(usize, &Found)> = all.iter().enumerate().collect();
+        let block = |i: usize| self.blocks.iter().rev().find(|start| **start <= i).copied().unwrap_or(0);
+        let stats = &self.stats;
+        let sort = SORTS[self.sort].0;
+        v.sort_by(|(ia, fa), (ib, fb)| {
+            use std::cmp::Ordering::Equal;
+            let most = |of: fn(&Stats) -> u32| stats.get(&fb.url).map(of).cmp(&stats.get(&fa.url).map(of));
+            let by = match sort {
+                "views" => most(|s| s.views),
+                "likes" => most(|s| s.likes),
+                "newest" => fb.id.cmp(&fa.id),
+                "az" => fa.title.to_lowercase().cmp(&fb.title.to_lowercase()),
+                _ => Equal,
+            };
+            block(*ia).cmp(&block(*ib)).then(by).then(ia.cmp(ib))
+        });
+        v.into_iter().map(|(_, f)| f.clone()).collect()
     }
 
     /// Reads the next page of the list shown and puts its sounds at the end.
-    fn load_more(self: &Rc<Self>) {
-        let query = self.shown.borrow().clone();
-        let Some((page, true)) = self.pages.borrow().get(&query).copied() else { return };
-        if self.loading_more.replace(true) {
+    fn load_more(&mut self) {
+        let query = self.shown.clone();
+        let Some((page, true)) = self.pages.get(&query).copied() else { return };
+        if self.loading_more {
             return;
         }
-        self.more.set_visible(true);
-        let (me, no, q) = (self.clone(), self.search_no.get(), query.clone());
-        off_thread(
-            move || if q.is_empty() { online::popular(page + 1) } else { online::search(&q, page + 1) },
-            move |r| {
-                if me.search_no.get() != no {
-                    return;
-                }
-                me.loading_more.set(false);
-                me.more.set_visible(false);
-                let found = match r {
-                    Ok(found) => found,
-                    Err(e) => {
-                        me.st.notify(Change::Notice(error_text(e).to_string()));
-                        return;
-                    }
-                };
-                let full = found.len() >= FULL_PAGE;
-                let mut results = me.results.borrow_mut();
-                let all = results.entry(query.clone()).or_default();
-                let new: Vec<Found> = found.into_iter().filter(|f| !all.iter().any(|a| a.url == f.url)).collect();
-                let start = all.len();
-                all.extend(new.iter().cloned());
-                let total = all.len();
-                drop(results);
-                // A short page, or one with nothing new: that was all.
-                let more = full && !new.is_empty();
-                me.pages.borrow_mut().insert(query.clone(), (page + 1, more));
-                me.blocks.borrow_mut().push(start);
-                if !query.is_empty() {
-                    me.heading.set_label(&fill(t("{} sounds"), &[&total.to_string()]));
-                }
-                let waiting = me.append(new, start);
-                me.list.invalidate_sort();
-                me.numbers.borrow_mut().extend(waiting);
-                me.next_stats();
-            },
-        );
+        self.loading_more = true;
+        let no = self.search_no;
+        off_thread(&self.tx, move || {
+            let result = if query.is_empty() { online::popular(page + 1) } else { online::search(&query, page + 1) };
+            Msg::Searched { no, query, page: page + 1, result }
+        });
     }
 
-    /// Reads the numbers of the next sounds in line, as long as fewer than [`NUMBERS_PARALLEL`]
-    /// are read.
-    fn next_stats(self: &Rc<Self>) {
-        while self.reading.get() < NUMBERS_PARALLEL {
-            let Some((found, line)) = self.numbers.borrow_mut().pop_front() else { return };
-            let known = self.stats.borrow().get(&found.url).cloned();
-            if let Some(s) = known {
-                show_stats(&line, &s);
+    fn next_stats(&mut self) {
+        while self.reading < NUMBERS_PARALLEL {
+            let Some(found) = self.numbers.pop_front() else { return };
+            if self.stats.contains_key(&found.url) {
                 continue;
             }
-            self.reading.set(self.reading.get() + 1);
-            let (me, round, sent) = (self.clone(), self.round.get(), (*found).clone());
-            off_thread(
-                move || online::stats(&sent),
-                move |r| {
-                    // Kept for an older list too: they show when it comes back.
-                    if let Ok(s) = &r {
-                        me.stats.borrow_mut().insert(found.url.clone(), s.clone());
-                    }
-                    if me.round.get() != round {
-                        return;
-                    }
-                    me.reading.set(me.reading.get() - 1);
-                    match r {
-                        Ok(s) => {
-                            show_stats(&line, &s);
-                            me.resort();
-                        }
-                        // MyInstants wants a break: the rest stays without numbers.
-                        Err(online::Error::TooMany) => me.numbers.borrow_mut().clear(),
-                        Err(_) => {}
-                    }
-                    me.next_stats();
-                },
-            );
+            self.reading += 1;
+            let round = self.round;
+            off_thread(&self.tx, move || Msg::Stats { url: found.url.clone(), round, result: online::stats(&found) });
         }
     }
 
-    /// Sorts again for numbers that came in, at most a few times a second, so rows do not jump
-    /// with every single one.
-    fn resort(self: &Rc<Self>) {
-        if !matches!(SORTS[self.sort.get()].0, "views" | "likes") || self.resort_soon.replace(true) {
-            return;
-        }
-        let me = self.clone();
-        glib::timeout_add_local_once(Duration::from_millis(300), move || {
-            me.resort_soon.set(false);
-            me.list.invalidate_sort();
-        });
-    }
-
-    /// The order of two rows: by their block first, see `blocks`. In it, sounds without numbers
-    /// yet go after those with, and the order MyInstants gave settles the rest.
-    fn order(&self, a: &gtk::ListBoxRow, b: &gtk::ListBoxRow) -> std::cmp::Ordering {
-        use std::cmp::Ordering::Equal;
-        let rows = self.rows.borrow();
-        let (Some((ia, fa)), Some((ib, fb))) = (rows.get(a), rows.get(b)) else { return Equal };
-        let stats = self.stats.borrow();
-        let most = |of: fn(&Stats) -> u32| stats.get(&fb.url).map(of).cmp(&stats.get(&fa.url).map(of));
-        let by = match SORTS[self.sort.get()].0 {
-            "views" => most(|s| s.views),
-            "likes" => most(|s| s.likes),
-            "newest" => fb.id.cmp(&fa.id),
-            "az" => fa.title.to_lowercase().cmp(&fb.title.to_lowercase()),
-            _ => Equal,
-        };
-        let blocks = self.blocks.borrow();
-        let block = |i: &usize| blocks.iter().rev().find(|start| *start <= i).copied().unwrap_or(0);
-        block(ia).cmp(&block(ib)).then(by).then(ia.cmp(ib))
-    }
-
-    fn row(self: &Rc<Self>, f: &Found, stats: &gtk::Box) -> gtk::ListBoxRow {
-        let play = gtk::Button::from_icon_name("media-playback-start-symbolic");
-        play.add_css_class("flat");
-        play.add_css_class("circular");
-        play.set_valign(gtk::Align::Center);
-        play.set_tooltip_text(Some(t("Listen")));
-
-        let title = label(&f.title, &["vn-find-title"]);
-        title.set_xalign(0.0);
-        title.set_ellipsize(gtk::pango::EllipsizeMode::End);
-        title.set_tooltip_text(Some(&f.title));
-        let text = gtk::Box::new(gtk::Orientation::Vertical, 2);
-        text.set_hexpand(true);
-        text.set_valign(gtk::Align::Center);
-        text.append(&title);
-        text.append(stats);
-
-        let add = gtk::Button::from_icon_name(download_icon());
-        add.add_css_class("suggested-action");
-        add.add_css_class("circular");
-        add.set_valign(gtk::Align::Center);
-        add.set_tooltip_text(Some(t("Add to soundboard")));
-
-        let b = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-        b.add_css_class("vn-find-row");
-        b.append(&play);
-        b.append(&text);
-        b.append(&add);
-        let row = gtk::ListBoxRow::new();
-        row.set_child(Some(&b));
-        row.set_cursor_from_name(Some("pointer"));
-
-        let f = Rc::new(f.clone());
-        play.connect_clicked({
-            let (me, f) = (self.clone(), f.clone());
-            move |b| me.listen(&f, b)
-        });
-        // A click anywhere on the row listens or stops, like its play button, each of quick
-        // clicks too: the list would take the second one as a double click and do nothing.
-        // Clicks on the buttons stay theirs: a button takes a click only when it ends, so taking
-        // every press here stole them, and the add button only played the sound.
-        let click = gtk::GestureClick::new();
-        click.connect_pressed(|g, _, x, y| {
-            let state =
-                if on_button(g, x, y) { gtk::EventSequenceState::Denied } else { gtk::EventSequenceState::Claimed };
-            g.set_state(state);
-        });
-        click.connect_released({
-            let (me, f, play) = (self.clone(), f.clone(), play.clone());
-            move |g, _, x, y| {
-                if g.widget().is_some_and(|w| w.contains(x, y)) && !on_button(g, x, y) {
-                    me.listen(&f, &play);
-                }
-            }
-        });
-        row.add_controller(click);
-        // The pointer on a row comes before a click on it: the sound loads already, without waiting
-        // in line.
-        let hover = gtk::EventControllerMotion::new();
-        hover.connect_enter({
-            let (me, f) = (self.clone(), f.clone());
-            move |_, _, _| me.fetch(&f, |_| {})
-        });
-        row.add_controller(hover);
-        add.connect_clicked({
-            let me = self.clone();
-            move |b| me.add(&f, b)
-        });
-        row
-    }
-
-    /// Plays a sound in the headphones. A second click stops it.
-    fn listen(self: &Rc<Self>, f: &Rc<Found>, button: &gtk::Button) {
-        // Every click counts, so a stop also cancels a sound that is still loading.
-        let no = self.listen_no.get() + 1;
-        self.listen_no.set(no);
-        let was = self.playing.take();
-        if let Some(old) = &was {
-            old.set_icon_name("media-playback-start-symbolic");
-            self.st.stop_preview();
-        }
-        if was.as_ref() == Some(button) {
-            return;
-        }
-        self.playing.replace(Some(button.clone()));
-        let me = self.clone();
-        self.with_audio(f, button, "media-playback-start-symbolic", move |button, audio| {
-            // Another sound was started while this one was loading.
-            if me.listen_no.get() != no {
-                return;
-            }
-            me.st.preview(audio.1.clone(), me.st.config.borrow().find_volume);
-            button.set_icon_name("media-playback-stop-symbolic");
-            let seconds = audio.1.frames.len() as f32 / RATE as f32;
-            let button = button.clone();
-            glib::timeout_add_local_once(Duration::from_secs_f32(seconds + 0.2), move || {
-                if me.listen_no.get() == no && me.playing.borrow().as_ref() == Some(&button) {
-                    me.playing.take();
-                    button.set_icon_name("media-playback-start-symbolic");
-                }
-            });
-        });
-    }
-
-    fn add(self: &Rc<Self>, f: &Rc<Found>, button: &gtk::Button) {
-        if button.has_css_class("vn-added") || button.child().is_some_and(|c| c.is::<adw::Spinner>()) {
-            return;
-        }
-        let me = self.clone();
-        let f2 = f.clone();
-        self.with_audio(f, button, download_icon(), move |button, audio| {
-            let add = {
-                let (me, f, button) = (me.clone(), f2.clone(), button.clone());
-                move |stats: Option<&Stats>| {
-                    let icon = picture(&f.title, stats).unwrap_or("loudspeaker");
-                    match me.st.add_found(&f.title, &f.ext, &audio.0, icon, &f.url) {
-                        Ok(()) => {
-                            button.set_icon_name("object-select-symbolic");
-                            button.add_css_class("vn-added");
-                            button.set_tooltip_text(Some(t("Added")));
-                            me.st.notify(Change::Notice(fill(t("{} is on your soundboard now"), &[&f.title])));
-                        }
-                        Err(e) => {
-                            log::warn!("could not add {}: {e}", f.title);
-                            me.st.notify(Change::Notice(fill(t("Could not add {}"), &[&f.title])));
-                        }
-                    }
-                }
-            };
-            // A name that says nothing, like "Sven!": its page may tell more. Read it, unless
-            // that happened already for its numbers.
-            let known = me.stats.borrow().get(&f2.url).cloned();
-            if known.is_some() || super::emoji::guess(&f2.title).is_some() {
-                add(known.as_ref());
-                return;
-            }
-            button.set_child(Some(&adw::Spinner::new()));
-            let (sent, button) = ((*f2).clone(), button.clone());
-            off_thread(
-                move || online::stats(&sent),
-                move |r| {
-                    button.set_icon_name(download_icon());
-                    add(r.as_ref().ok());
-                },
-            );
-        });
-    }
-
-    /// Gets the audio, from memory or by downloading it, while the button spins. `icon` is the
-    /// icon of the button for after the spinning.
-    fn with_audio(
-        self: &Rc<Self>,
-        f: &Rc<Found>,
-        button: &gtk::Button,
-        icon: &'static str,
-        then: impl FnOnce(&gtk::Button, Audio) + 'static,
-    ) {
-        if let Some(audio) = self.cached(&f.url) {
-            then(button, audio);
-            return;
-        }
-        if button.child().is_some_and(|c| c.is::<adw::Spinner>()) {
-            return;
-        }
-        button.set_child(Some(&adw::Spinner::new()));
-        let (me, button) = (self.clone(), button.clone());
-        self.fetch(f, move |r| {
-            button.set_icon_name(icon);
-            match r {
-                Ok(audio) => then(&button, audio),
-                Err(e) => {
-                    if me.playing.borrow().as_ref() == Some(&button) {
-                        me.playing.take();
-                    }
-                    me.st.notify(Change::Notice(error_text(e).to_string()));
-                }
-            }
-        });
-    }
-
-    /// The audio of a sound, from memory or downloaded, for `then`. A sound on its way already
-    /// is not asked for again: `then` waits for it.
-    fn fetch(self: &Rc<Self>, f: &Found, then: impl FnOnce(Result<Audio, online::Error>) + 'static) {
-        if let Some(audio) = self.cached(&f.url) {
-            then(Ok(audio));
-            return;
-        }
-        if let Some(waiting) = self.pending.borrow_mut().get_mut(&f.url) {
-            waiting.push(Box::new(then));
-            return;
-        }
-        self.pending.borrow_mut().insert(f.url.clone(), vec![Box::new(then)]);
-        let (me, found, url) = (self.clone(), f.clone(), f.url.clone());
-        off_thread(
-            move || {
-                let bytes = online::download(&found)?;
-                // Most sounds there are very loud: they play as loud as the starter sounds.
-                let data = level(decode_bytes(bytes.clone(), &found.ext).map_err(|_| online::Error::Failed)?);
-                Ok::<_, online::Error>((bytes, Arc::new(data)))
-            },
-            move |r| {
-                let r = r.map(|(bytes, data)| {
-                    let audio: Audio = Rc::new((bytes, data));
-                    me.keep(&url, audio.clone());
-                    audio
-                });
-                let waiting = me.pending.borrow_mut().remove(&url).unwrap_or_default();
-                for then in waiting {
-                    then(r.clone());
-                }
-            },
-        );
-    }
-
-    /// Loads a sound ahead, before it is played: it goes first in line.
-    fn load_ahead(self: &Rc<Self>, f: Rc<Found>) {
-        if self.has(&f.url) || self.pending.borrow().contains_key(&f.url) {
-            return;
-        }
-        let mut ahead = self.ahead.borrow_mut();
-        ahead.retain(|x| x.url != f.url);
-        ahead.push_front(f);
-        // What scrolled out of sight long ago waits no longer.
-        ahead.truncate(30);
-        drop(ahead);
-        self.next_ahead();
-    }
-
-    /// Starts loading the next sounds in line, as long as fewer than [`PARALLEL`] load.
-    fn next_ahead(self: &Rc<Self>) {
-        while self.loading.get() < PARALLEL {
-            let Some(f) = self.ahead.borrow_mut().pop_front() else { return };
-            if self.has(&f.url) || self.pending.borrow().contains_key(&f.url) {
-                continue;
-            }
-            self.loading.set(self.loading.get() + 1);
-            let (me, round) = (self.clone(), self.round.get());
-            self.fetch(&f, move |r| {
-                if me.round.get() != round {
-                    return;
-                }
-                me.loading.set(me.loading.get() - 1);
-                // MyInstants wants a break: the rest loads when you listen.
-                if matches!(r, Err(online::Error::TooMany)) {
-                    me.ahead.borrow_mut().clear();
-                }
-                me.next_ahead();
-            });
-        }
-    }
-
-    /// Loads the rows in sight ahead, and a few below them, a moment after scrolling.
-    fn load_in_sight(self: &Rc<Self>, adj: &gtk::Adjustment) {
-        if self.in_sight_soon.replace(true) {
-            return;
-        }
-        let (me, adj) = (self.clone(), adj.clone());
-        glib::timeout_add_local_once(Duration::from_millis(120), move || {
-            me.in_sight_soon.set(false);
-            let first = me.list.row_at_y(adj.value() as i32).map_or(0, |r| r.index());
-            let last = me.list.row_at_y((adj.value() + adj.page_size()) as i32).map_or(first + 12, |r| r.index()) + 3;
-            // Bottom up, so the top one goes first in line.
-            for i in (first..=last).rev() {
-                let found = me.list.row_at_index(i).and_then(|r| me.rows.borrow().get(&r).map(|(_, f)| f.clone()));
-                if let Some(f) = found {
-                    me.load_ahead(f);
-                }
-            }
-            // Their numbers go first too, top to bottom. The others stay in their order.
-            let mut numbers: Vec<_> = me.numbers.borrow_mut().drain(..).collect();
-            numbers.sort_by_key(|(_, line)| {
-                let i = row_index(line);
-                if (first..=last).contains(&i) { (0, i) } else { (1, 0) }
-            });
-            me.numbers.borrow_mut().extend(numbers);
-            me.next_stats();
-        });
-    }
-
-    /// Whether a sound is in memory already.
     fn has(&self, url: &str) -> bool {
-        self.audio.borrow().iter().any(|(u, _)| u == url)
+        self.audio.iter().any(|(u, _)| u == url)
     }
 
-    fn cached(&self, url: &str) -> Option<Audio> {
-        let mut audio = self.audio.borrow_mut();
-        let at = audio.iter().position(|(u, _)| u == url)?;
-        let item = audio.remove(at)?;
+    fn cached(&mut self, url: &str) -> Option<Audio> {
+        let at = self.audio.iter().position(|(u, _)| u == url)?;
+        let item = self.audio.remove(at)?;
         let found = item.1.clone();
-        audio.push_back(item);
+        self.audio.push_back(item);
         Some(found)
     }
 
-    /// Keeps a sound in memory. The ones not used for longest go when they take more than
-    /// [`KEEP_BYTES`] together.
-    fn keep(&self, url: &str, a: Audio) {
-        let mut audio = self.audio.borrow_mut();
-        audio.retain(|(u, _)| u != url);
-        audio.push_back((url.to_string(), a));
+    fn keep(&mut self, url: &str, a: Audio) {
+        self.audio.retain(|(u, _)| u != url);
+        self.audio.push_back((url.to_string(), a));
         let size = |a: &Audio| a.0.len() + a.1.frames.len() * std::mem::size_of::<[f32; 2]>();
-        let mut total: usize = audio.iter().map(|(_, a)| size(a)).sum();
-        while total > KEEP_BYTES && audio.len() > 1 {
-            if let Some((_, gone)) = audio.pop_front() {
+        let mut total: usize = self.audio.iter().map(|(_, a)| size(a)).sum();
+        while total > KEEP_BYTES && self.audio.len() > 1 {
+            if let Some((_, gone)) = self.audio.pop_front() {
                 total -= size(&gone);
             }
         }
     }
-}
 
-/// The likes and views of a sound under its title: a heart and an eye with their counts. Not to
-/// be seen until they are known.
-fn stats_line() -> gtk::Box {
-    let line = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-    line.add_css_class("vn-find-stats");
-    for (class, icon) in [("vn-find-likes", "heart"), ("vn-find-views", "eye")] {
-        let b = gtk::Box::new(gtk::Orientation::Horizontal, 4);
-        b.add_css_class(class);
-        b.append(&line_icon(icon, 13));
-        b.append(&gtk::Label::new(None));
-        line.append(&b);
-    }
-    // Its place is kept while the numbers load, so the rows below do not move down when they come.
-    line.add_css_class("unknown");
-    line
-}
-
-fn show_stats(line: &gtk::Box, s: &Stats) {
-    let parts = [(s.likes, t("{} people like this on MyInstants")), (s.views, t("{} views on MyInstants"))];
-    let mut child = line.first_child();
-    for (n, tip) in parts {
-        let Some(b) = child else { break };
-        if let Some(l) = b.last_child().and_downcast::<gtk::Label>() {
-            l.set_label(&short_count(n));
+    /// Downloads a sound, unless it is on its way. `want` runs when it is here.
+    fn fetch(&mut self, f: &Found, want: Option<Want>) {
+        if let Some(w) = self.pending.get_mut(&f.url) {
+            w.extend(want);
+            return;
         }
-        b.set_tooltip_text(Some(&fill(tip, &[&n.to_string()])));
-        child = b.next_sibling();
+        self.pending.insert(f.url.clone(), want.into_iter().collect());
+        let found = f.clone();
+        off_thread(&self.tx, move || {
+            let result = (|| {
+                let bytes = online::download(&found)?;
+                let data = level(decode_bytes(bytes.clone(), &found.ext).map_err(|_| online::Error::Failed)?);
+                Ok::<_, online::Error>(Arc::new((bytes, Arc::new(data))))
+            })();
+            Msg::Audio { url: found.url.clone(), result }
+        });
     }
-    line.remove_css_class("unknown");
+
+    fn load_ahead(&mut self, f: Found) {
+        if self.has(&f.url) || self.pending.contains_key(&f.url) {
+            return;
+        }
+        self.ahead.retain(|x| x.url != f.url);
+        self.ahead.push_front(f);
+        self.ahead.truncate(30);
+        self.next_ahead();
+    }
+
+    fn next_ahead(&mut self) {
+        while self.loading < PARALLEL {
+            let Some(f) = self.ahead.pop_front() else { return };
+            if self.has(&f.url) || self.pending.contains_key(&f.url) {
+                continue;
+            }
+            self.loading += 1;
+            self.fetch(&f, None);
+        }
+    }
+
+    fn listen(&mut self, st: &St, f: &Found) {
+        let was = self.playing.as_ref().map(|(u, ..)| u.clone());
+        self.stop_listen(st);
+        if was.as_deref() == Some(f.url.as_str()) {
+            return;
+        }
+        let no = self.listen_no;
+        match self.cached(&f.url) {
+            Some(a) => self.play(st, &f.url, no, a),
+            None => {
+                self.playing = Some((f.url.clone(), no, Instant::now() + Duration::from_secs(60)));
+                self.fetch(f, Some(Want::Listen(no)));
+            }
+        }
+    }
+
+    fn play(&mut self, st: &St, url: &str, no: u32, a: Audio) {
+        st.preview(a.1.clone(), st.config.borrow().find_volume);
+        let secs = a.1.frames.len() as f32 / RATE as f32;
+        self.playing = Some((url.to_string(), no, Instant::now() + Duration::from_secs_f32(secs + 0.2)));
+    }
+
+    fn add(&mut self, st: &St, f: &Found, notes: &mut Vec<String>) {
+        if self.added.contains(&f.url) {
+            return;
+        }
+        match self.cached(&f.url) {
+            Some(a) => {
+                let icon = picture(&f.title, self.stats.get(&f.url)).unwrap_or("loudspeaker");
+                match st.add_found(&f.title, &f.ext, &a.0, icon, &f.url) {
+                    Ok(()) => {
+                        self.added.insert(f.url.clone());
+                        notes.push(fill(t("{} is on your soundboard now"), &[&f.title]));
+                    }
+                    Err(e) => {
+                        log::warn!("could not add {}: {e}", f.title);
+                        notes.push(fill(t("Could not add {}"), &[&f.title]));
+                    }
+                }
+            }
+            None => self.fetch(f, Some(Want::Add)),
+        }
+    }
+
+    fn found(&self, url: &str) -> Option<Found> {
+        self.results.values().flatten().find(|f| f.url == url).cloned()
+    }
+
+    /// Takes in the answers of the threads, the search after typing, and the end of a preview.
+    /// Gives true when the panel needs to show anew.
+    pub fn poll(&mut self, st: &St) -> bool {
+        let mut dirty = false;
+        let mut notes = Vec::new();
+        if self.due.is_some_and(|d| Instant::now() >= d) {
+            let q = self.query.text.clone();
+            self.search(q);
+            dirty = true;
+        }
+        if let Some((_, _, until)) = &self.playing
+            && Instant::now() >= *until
+        {
+            self.playing = None;
+            dirty = true;
+        }
+        // Listening for a spoken search ended by itself.
+        if self.dictating && !st.is_listening() {
+            self.hear(st);
+            dirty = true;
+        }
+        while let Ok(msg) = self.rx.try_recv() {
+            dirty = true;
+            match msg {
+                Msg::Searched { no, query, page, result } => {
+                    if no != self.search_no {
+                        continue;
+                    }
+                    match (page, result) {
+                        (1, Ok(found)) => {
+                            self.pages.insert(query.clone(), (1, found.len() >= FULL_PAGE));
+                            self.results.insert(query.clone(), found.clone());
+                            self.list(&query, found);
+                        }
+                        (1, Err(e)) => {
+                            // So the same words can be tried again.
+                            self.last = None;
+                            self.show = Show::Message(error_text(e).to_string());
+                        }
+                        (_, Ok(found)) => {
+                            self.loading_more = false;
+                            let full = found.len() >= FULL_PAGE;
+                            let all = self.results.entry(query.clone()).or_default();
+                            let new: Vec<Found> =
+                                found.into_iter().filter(|f| !all.iter().any(|a| a.url == f.url)).collect();
+                            let start = all.len();
+                            all.extend(new.iter().cloned());
+                            let total = all.len();
+                            self.pages.insert(query.clone(), (page, full && !new.is_empty()));
+                            self.blocks.push(start);
+                            if !query.is_empty() {
+                                self.heading = fill(t("{} sounds"), &[&total.to_string()]);
+                            }
+                            self.numbers.extend(new);
+                            self.next_stats();
+                        }
+                        (_, Err(e)) => {
+                            self.loading_more = false;
+                            notes.push(error_text(e).to_string());
+                        }
+                    }
+                }
+                Msg::Stats { url, round, result } => {
+                    if let Ok(s) = &result {
+                        self.stats.insert(url, s.clone());
+                    }
+                    if round != self.round {
+                        continue;
+                    }
+                    self.reading = self.reading.saturating_sub(1);
+                    if matches!(result, Err(online::Error::TooMany)) {
+                        self.numbers.clear();
+                    }
+                    self.next_stats();
+                }
+                Msg::Audio { url, result } => {
+                    let wants = self.pending.remove(&url).unwrap_or_default();
+                    self.loading = self.loading.saturating_sub(1);
+                    match result {
+                        Ok(a) => {
+                            self.keep(&url, a.clone());
+                            for w in wants {
+                                match w {
+                                    Want::Listen(no) if no == self.listen_no => self.play(st, &url, no, a.clone()),
+                                    Want::Add => {
+                                        if let Some(f) = self.found(&url) {
+                                            self.add(st, &f, &mut notes);
+                                        }
+                                    }
+                                    Want::Listen(_) => {}
+                                }
+                            }
+                        }
+                        Err(e) => {
+                            if matches!(e, online::Error::TooMany) {
+                                self.ahead.clear();
+                            }
+                            if self.playing.as_ref().is_some_and(|(u, ..)| *u == url) {
+                                self.playing = None;
+                            }
+                            if !wants.is_empty() {
+                                notes.push(error_text(e).to_string());
+                            }
+                        }
+                    }
+                    self.next_ahead();
+                }
+                Msg::Heard(r) => {
+                    self.transcribing = false;
+                    match r {
+                        Ok(text) if !text.is_empty() => {
+                            let clean =
+                                text.trim_matches(|c: char| c.is_ascii_punctuation() || c.is_whitespace()).to_string();
+                            self.query.replace_text(clean.clone());
+                            self.search(clean);
+                        }
+                        Ok(_) => notes.push(t("Nothing heard. Try again.").to_string()),
+                        Err(e) => {
+                            log::warn!("dictate: {e}");
+                            notes.push(t("Speech recognition did not work. Are you online?").to_string());
+                        }
+                    }
+                }
+            }
+        }
+        for n in notes {
+            st.notify(crate::state::Change::Notice(n));
+        }
+        dirty
+    }
+
+    /// Starts listening for a spoken search, or stops and searches what was said.
+    fn dictate(&mut self, st: &St) {
+        if self.dictating {
+            self.hear(st);
+            return;
+        }
+        if st.is_listening() || self.transcribing {
+            return;
+        }
+        self.dictating = true;
+        st.listen();
+    }
+
+    fn hear(&mut self, st: &St) {
+        self.dictating = false;
+        let Some((heard, rate)) = st.stop_listening() else { return };
+        self.transcribing = true;
+        let expect = st.names_to_hear(false);
+        off_thread(&self.tx, move || {
+            let text = crate::speech::download()
+                .and_then(|()| crate::speech::transcribe(&crate::speech::resample(&heard, rate), None, &expect))
+                .map(|heard| match heard.len() {
+                    2.. => match online::first_found(&heard) {
+                        Ok(Some((words, _))) => words,
+                        _ => heard[0].clone(),
+                    },
+                    _ => heard.into_iter().next().unwrap_or_default(),
+                });
+            Msg::Heard(text.map_err(|e| format!("{e:#}")))
+        });
+    }
 }
 
-/// A count in few letters: 950, 3.2K, 12K, 1.2M. Other languages write a comma.
+/// The panel on the right of the soundboard.
+pub fn panel(s: &Ui, _cx: &mut Cx<Ui>, p: &Pal) -> El {
+    let f = &s.sounds.find;
+    let field = text_input(&f.query, ty::BODY)
+        .key("find-field")
+        .single_line()
+        .label(t("Search MyInstants").to_string())
+        .placeholder(t("Search MyInstants").to_string(), p.faint)
+        .color(p.text)
+        .grow(1.0)
+        .min_w(0.0)
+        .on_edit(|s: &mut Ui| &mut s.sounds.find.query)
+        // Searches while typing, after a short pause. Enter searches at once.
+        .on_input_change(|s: &mut Ui, _tx: &mut Tx| s.sounds.find.due = Some(Instant::now() + TYPING))
+        .on_submit(|s: &mut Ui, _tx: &mut Tx| {
+            let q = s.sounds.find.query.text.clone();
+            s.sounds.find.last = None;
+            s.sounds.find.search(q);
+        })
+        // Escape empties the search, a second one closes the panel.
+        .on_input_key(|s: &mut Ui, ev: &rune::KeyEvent, _tx: &mut Tx| {
+            if !matches!(ev.key, rune::Key::Escape) {
+                return false;
+            }
+            if s.sounds.find.query.text.is_empty() {
+                s.sounds.find_open = false;
+                let st = s.st.clone();
+                s.sounds.find.stop_listen(&st);
+            } else {
+                s.sounds.find.query.replace_text("");
+                s.sounds.find.due = Some(Instant::now());
+            }
+            true
+        });
+    let listening = f.dictating;
+    let dictate = el()
+        .key("find-dictate")
+        .role("button")
+        .label(if listening { t("Stop and search") } else { t("Say what to search") }.to_string())
+        .help(if listening { t("Stop and search") } else { t("Say what to search") }.to_string())
+        .size(40.0, 40.0)
+        .radius(20.0)
+        .center()
+        .fill(if listening { p.danger.alpha(0.2) } else { p.card })
+        .border(1.0, if listening { p.danger.alpha(0.6) } else { p.line })
+        .hover_fill(p.card_hover)
+        .press_scale(0.92)
+        .child(if f.transcribing {
+            widgets::spinner(p, 18.0)
+        } else {
+            icons::line("mic", 16.0, if listening { p.danger } else { p.dim })
+        })
+        .on_press(|s: &mut Ui| {
+            let st = s.st.clone();
+            s.sounds.find.dictate(&st);
+        });
+    let top = row()
+        .w_full()
+        .gap(8.0)
+        .center_y()
+        .child(
+            row()
+                .grow(1.0)
+                .h(42.0)
+                .px(12.0)
+                .gap(8.0)
+                .center_y()
+                .radius(14.0)
+                .fill(p.well)
+                .border(1.0, if f.query.focused { p.accent.alpha(0.7) } else { p.line })
+                .child(icons::line("search", 16.0, p.faint))
+                .child(field),
+        )
+        .child(dictate);
+    let sort_name = t(SORTS[f.sort].1);
+    let bar = row()
+        .w_full()
+        .gap(8.0)
+        .center_y()
+        .child(text(f.heading.clone()).font(ty::HEADING).color(p.text).grow(1.0).truncate())
+        .child(widgets::dropdown(p, "find-sort", sort_name).help(t("Sort").to_string()).on_press(|s: &mut Ui| {
+            let cur = s.sounds.find.sort;
+            let items = SORTS
+                .iter()
+                .enumerate()
+                .map(|(i, (_, name))| {
+                    Item::new("check", t(name), move |s, _| {
+                        s.sounds.find.sort = i;
+                        s.st.config.borrow_mut().sound_sort = SORTS[i].0.into();
+                        s.st.save_later();
+                    })
+                    .checked(i == cur)
+                })
+                .collect();
+            widgets::open_menu(s, At::Below("find-sort".into()), items);
+        }));
+    let body = match &f.show {
+        Show::Loading => col()
+            .w_full()
+            .grow(1.0)
+            .gap(12.0)
+            .center()
+            .child(widgets::spinner(p, 32.0))
+            .child(text(t("Searching MyInstants…").to_string()).font(ty::BODY).color(p.dim)),
+        Show::Message(m) => col()
+            .w_full()
+            .grow(1.0)
+            .px(24.0)
+            .center()
+            .child(text(m.clone()).font(ty::BODY).color(p.dim).wrap().align(rune::Align::Center)),
+        Show::Results => {
+            let mut list = col().key("find-list").role("list").w_full().gap(2.0);
+            for (i, found) in f.rows().into_iter().enumerate() {
+                list = list.child(row_view(s, p, &found).enter_delay((i as f32 * 0.03).min(0.3)));
+            }
+            let more = f.pages.get(&f.shown).is_some_and(|(_, more)| *more);
+            if more {
+                list = list.child(
+                    el().key("find-more").w_full().h(48.0).center().child(widgets::spinner(p, 22.0)).on_visible(
+                        |s: &mut Ui, shown: bool, _tx: &mut Tx| {
+                            if shown {
+                                s.sounds.find.load_more();
+                            }
+                        },
+                    ),
+                );
+            }
+            col()
+                .key("find-scroll")
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .scroll(ScrollSpec::default())
+                .scroll_edge_fade(12.0)
+                .child(list)
+        }
+    };
+    let volume = super::soundboard::volume_slider(
+        s,
+        p,
+        "find-volume",
+        s.st.config.borrow().find_volume,
+        1.0,
+        |s: &mut Ui, v: f32| s.st.set_find_volume(v),
+    )
+    .help(t("Volume of the sounds here").to_string());
+    col()
+        .key("find-panel")
+        .w(350.0)
+        .h_full()
+        .mr(12.0)
+        .mb(12.0)
+        .padding(12.0)
+        .gap(10.0)
+        .radius(22.0)
+        .fill(p.panel)
+        .border(1.0, p.line)
+        .clip_rounded(22.0)
+        .child(top)
+        .child(bar)
+        .child(body)
+        .child(volume)
+        .child(text(t("Sounds from MyInstants").to_string()).font(ty::SMALL).color(p.faint).self_center())
+        .transition(Transition::offset(40.0, 0.0).combined(Transition::opacity()))
+        .transition_motion(motion::POP, motion::SNAP_EXIT)
+}
+
+/// One found sound: listen, its name and numbers, and add.
+fn row_view(s: &Ui, p: &Pal, found: &Found) -> El {
+    let f = &s.sounds.find;
+    let playing = f.playing.as_ref().is_some_and(|(u, ..)| *u == found.url);
+    let waiting = f.pending.get(&found.url).is_some_and(|w| w.iter().any(|x| matches!(x, Want::Listen(_))));
+    let adding = f.pending.get(&found.url).is_some_and(|w| w.contains(&Want::Add));
+    let added = f.added.contains(&found.url) || s.st.sound_from(&found.url).is_some();
+    let stats = f.stats.get(&found.url);
+    let key = format!("found-{}", found.url);
+    let mut numbers = row().gap(12.0).center_y();
+    match stats {
+        Some(st) => {
+            numbers = numbers
+                .child(
+                    row()
+                        .gap(4.0)
+                        .center_y()
+                        .help(fill(t("{} people like this on MyInstants"), &[&st.likes.to_string()]))
+                        .child(icons::line("heart", 12.0, p.danger))
+                        .child(text(short_count(st.likes)).font(ty::SMALL).color(p.dim)),
+                )
+                .child(
+                    row()
+                        .gap(4.0)
+                        .center_y()
+                        .help(fill(t("{} views on MyInstants"), &[&st.views.to_string()]))
+                        .child(icons::line("eye", 12.0, p.faint))
+                        .child(text(short_count(st.views)).font(ty::SMALL).color(p.dim)),
+                );
+        }
+        None => numbers = numbers.child(el().w(80.0).h(10.0).radius(5.0).fill(p.well)),
+    }
+    let (f1, f2, f3, f4) = (found.clone(), found.clone(), found.clone(), found.clone());
+    let play = el()
+        .key("play")
+        .role("button")
+        .label(t("Listen").to_string())
+        .help(t("Listen").to_string())
+        .size(34.0, 34.0)
+        .radius(17.0)
+        .center()
+        .hover_fill(p.card_hover)
+        .child(if waiting {
+            widgets::spinner(p, 16.0)
+        } else {
+            icons::line(if playing { "square" } else { "play" }, 15.0, if playing { p.accent_text } else { p.text })
+        })
+        .on_press(move |s: &mut Ui| {
+            let st = s.st.clone();
+            s.sounds.find.listen(&st, &f1);
+        });
+    let add = el()
+        .key("add")
+        .role("button")
+        .label(if added { t("Added") } else { t("Add to soundboard") }.to_string())
+        .help(if added { t("Added") } else { t("Add to soundboard") }.to_string())
+        .size(34.0, 34.0)
+        .radius(17.0)
+        .center()
+        .press_scale(0.9)
+        .child(if adding {
+            widgets::spinner(p, 16.0)
+        } else {
+            icons::line(if added { "check" } else { "download" }, 15.0, Color::WHITE)
+        });
+    let add = if added {
+        add.fill(p.good.alpha(0.6))
+    } else {
+        widgets::glow(add.fill(p.accent).linear_gradient(widgets::GRAD_ANGLE, widgets::grad(p)), p, 0.5).on_press(
+            move |s: &mut Ui| {
+                let st = s.st.clone();
+                let mut notes = Vec::new();
+                s.sounds.find.add(&st, &f2, &mut notes);
+                for n in notes {
+                    s.toast(n);
+                }
+            },
+        )
+    };
+    row()
+        .key(key)
+        .role("listitem")
+        .label(found.title.clone())
+        .focusable(true)
+        .w_full()
+        .min_h(54.0)
+        .px(6.0)
+        .gap(8.0)
+        .center_y()
+        .radius(12.0)
+        .hover_fill(p.card)
+        .fill(if playing { p.accent.alpha(0.1) } else { Color::TRANSPARENT })
+        .child(play)
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(3.0)
+                .child(
+                    text(found.title.clone())
+                        .font(ty::LABEL)
+                        .color(p.text)
+                        .truncate()
+                        .help_when_truncated(found.title.clone()),
+                )
+                .child(numbers),
+        )
+        .child(add)
+        // A click on the row listens, Enter too.
+        .on_press(move |s: &mut Ui| {
+            let st = s.st.clone();
+            s.sounds.find.listen(&st, &f3);
+        })
+        // What shows loads ahead.
+        .on_visible(move |s: &mut Ui, shown: bool, _tx: &mut Tx| {
+            if shown {
+                s.sounds.find.load_ahead(f4.clone());
+            }
+        })
+        .transition(Transition::offset(0.0, 12.0).combined(Transition::opacity()))
+        .transition_motion(motion::GLIDE, motion::SNAP_EXIT)
+}
+
 fn short_count(n: u32) -> String {
     crate::i18n::decimals(short_count_en(n))
 }
 
 fn short_count_en(n: u32) -> String {
     let short = |v: f64, unit: &str| {
-        // Cut, never rounded up: 999,999 is 999K, not 1000K.
         let text = if v < 10.0 { format!("{v:.1}") } else { format!("{}", v.floor()) };
         format!("{}{unit}", text.strip_suffix(".0").unwrap_or(&text))
     };
@@ -877,126 +880,7 @@ fn error_text(e: online::Error) -> &'static str {
     }
 }
 
-/// A button to say what to search, like a dictation button: it only fills in the search, it adds
-/// nothing. Others do not hear you meanwhile. A second click ends it, or 15 s.
-fn dictate_button(st: &St, search: &gtk::SearchEntry) -> gtk::Button {
-    let button = gtk::Button::new();
-    // Round, like the button to mute the microphone.
-    button.add_css_class("vn-mute");
-    button.add_css_class("vn-dictate");
-    button.set_valign(gtk::Align::Center);
-    let idle = {
-        let button = button.clone();
-        move || {
-            button.set_child(Some(&super::line_icon("mic", 16)));
-            button.set_tooltip_text(Some(t("Say what to search")));
-            button.remove_css_class("listening");
-            button.set_sensitive(true);
-        }
-    };
-    idle();
-    // This button listens, not an app.
-    let mine = Rc::new(Cell::new(false));
-    let hear = Rc::new({
-        let (st, button, search, mine) = (st.clone(), button.clone(), search.clone(), mine.clone());
-        move || {
-            if !mine.replace(false) {
-                return;
-            }
-            let Some((heard, rate)) = st.stop_listening() else { return idle() };
-            button.remove_css_class("listening");
-            button.set_sensitive(false);
-            button.set_child(Some(&adw::Spinner::new()));
-            let (tx, rx) = async_channel::bounded(1);
-            let expect = st.names_to_hear(false);
-            std::thread::spawn(move || {
-                let text = crate::speech::download()
-                    .and_then(|()| crate::speech::transcribe(&crate::speech::resample(&heard, rate), None, &expect))
-                    .map(|heard| match heard.len() {
-                        // The first reading that finds sounds, like "Vine boom" for a "Weinbumm".
-                        2.. => match online::first_found(&heard) {
-                            Ok(Some((words, _))) => words,
-                            _ => heard[0].clone(),
-                        },
-                        _ => heard.into_iter().next().unwrap_or_default(),
-                    });
-                let _ = tx.send_blocking(text);
-            });
-            let (st, search, idle) = (st.clone(), search.clone(), idle.clone());
-            glib::spawn_future_local(async move {
-                let text = rx.recv().await.unwrap_or_else(|_| Err(anyhow::anyhow!("no answer")));
-                idle();
-                match text {
-                    Ok(text) if !text.is_empty() => {
-                        search.set_text(text.trim_matches(|c: char| c.is_ascii_punctuation() || c.is_whitespace()));
-                        search.set_position(-1);
-                    }
-                    Ok(_) => st.notify(Change::Notice(t("Nothing heard. Try again.").into())),
-                    Err(e) => {
-                        log::warn!("dictate: {e:#}");
-                        st.notify(Change::Notice(t("Speech recognition did not work. Are you online?").into()));
-                    }
-                }
-            });
-        }
-    });
-    button.connect_clicked({
-        let (st, mine, hear) = (st.clone(), mine.clone(), hear.clone());
-        move |b| {
-            if mine.get() {
-                return hear();
-            }
-            // An app listens already.
-            if st.is_listening() {
-                return;
-            }
-            mine.set(true);
-            st.listen();
-            b.add_css_class("listening");
-            b.set_tooltip_text(Some(t("Stop and search")));
-        }
-    });
-    // The 15 s are up: search with what was heard.
-    st.subscribe({
-        let st = st.clone();
-        move |c| {
-            if matches!(c, Change::Toggles) && mine.get() && !st.is_listening() {
-                hear();
-            }
-        }
-    });
-    button
-}
-
-/// Runs `work` on its own thread and hands the result to `done` on the main thread.
-/// When the work crashes, `done` still gets an answer, so no spinner turns forever.
-fn off_thread<T: Send + 'static>(
-    work: impl FnOnce() -> Result<T, online::Error> + Send + 'static,
-    done: impl FnOnce(Result<T, online::Error>) + 'static,
-) {
-    let (tx, rx) = async_channel::bounded(1);
-    std::thread::spawn(move || {
-        let _ = tx.send_blocking(work());
-    });
-    glib::spawn_future_local(async move {
-        done(rx.recv().await.unwrap_or(Err(online::Error::Failed)));
-    });
-}
-
-/// Whether a click at `x`, `y` in the widget of `g` is on one of the buttons in it.
-fn on_button(g: &gtk::GestureClick, x: f64, y: f64) -> bool {
-    let Some(w) = g.widget() else { return false };
-    let hit = w.pick(x, y, gtk::PickFlags::DEFAULT);
-    std::iter::successors(hit, |h| h.parent()).take_while(|h| *h != w).any(|h| h.is::<gtk::Button>())
-}
-
-/// The place in the list of the row a line of numbers is in.
-fn row_index(line: &gtk::Box) -> i32 {
-    line.ancestor(gtk::ListBoxRow::static_type()).and_downcast::<gtk::ListBoxRow>().map_or(i32::MAX, |r| r.index())
-}
-
-/// A picture for a found sound: one its name fits, or else one what its page says fits, or else
-/// one for its category, like a clown for a prank.
+/// A picture for a sound found online: by its name, else what its page says about it.
 pub fn picture(title: &str, stats: Option<&Stats>) -> Option<&'static str> {
     super::emoji::guess(title).or_else(|| {
         let stats = stats?;
@@ -1017,14 +901,6 @@ pub fn picture(title: &str, stats: Option<&Stats>) -> Option<&'static str> {
             _ => None,
         })
     })
-}
-
-/// The icon to add a found sound: a download. Breeze has a plain one, Adwaita only one with a
-/// folder.
-fn download_icon() -> &'static str {
-    let plain =
-        gtk::gdk::Display::default().is_some_and(|d| gtk::IconTheme::for_display(&d).has_icon("download-symbolic"));
-    if plain { "download-symbolic" } else { "folder-download-symbolic" }
 }
 
 #[cfg(test)]

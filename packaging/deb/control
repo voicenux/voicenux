@@ -4,7 +4,7 @@ Section: sound
 Priority: optional
 Architecture: @ARCH@
 Maintainer: Felitendo <felitendoyt@gmail.com>
-Depends: @DEPENDS@, pipewire, wireplumber
+Depends: @DEPENDS@, pipewire, wireplumber, libvulkan1, libxkbcommon-x11-0
 Recommends: xdg-desktop-portal
 Homepage: https://github.com/voicenux/voicenux
 Description: voice changer for Linux

@@ -2,14 +2,13 @@
 //! want to set everything, and for experiments. Settings opens it from its last row. A new flag is
 //! one more line in `FLAGS` and a field in `Config`.
 
-use std::rc::Rc;
+use rune::{Cx, El, ScrollSpec, TextEdit, Tx, col, el, row, text};
 
-use adw::prelude::*;
-
-use super::{fold, label};
+use super::theme::{Pal, ty};
+use super::widgets::{self, Kind};
+use super::{Page, Ui, fold, icons};
 use crate::config::Config;
 use crate::i18n::{t, t_dyn};
-use crate::state::{Change, St};
 
 /// One switch: what it is called and does, and the setting behind it.
 pub struct Flag {
@@ -46,127 +45,111 @@ pub const FLAGS: &[Flag] = &[
     },
 ];
 
-pub struct AdvancedPage {
-    pub widget: adw::NavigationPage,
-    pub search: gtk::SearchEntry,
+pub struct AdvancedUi {
+    pub search: TextEdit,
 }
 
-pub fn page(st: &St) -> AdvancedPage {
-    let header = adw::HeaderBar::new();
-    header.set_title_widget(Some(&adw::WindowTitle::new(t("Advanced"), "")));
-    let (search_box, search) = super::search_field(t("Search advanced settings"));
-    header.pack_start(&search_box);
-    let reset = gtk::Button::with_label(t("Reset all"));
-    reset.set_tooltip_text(Some(t("Puts every switch here back to how it came")));
-    header.pack_start(&reset);
-
-    let intro =
-        label(t("For tinkerers who want to set everything. Some are experiments and may change."), &["dim-label"]);
-    intro.set_xalign(0.0);
-    intro.set_wrap(true);
-    let list = gtk::ListBox::new();
-    list.set_selection_mode(gtk::SelectionMode::None);
-    list.add_css_class("boxed-list");
-    list.add_css_class("vn-settings-list");
-    let defaults = Config::default();
-    let mut rows = Vec::new();
-    for flag in FLAGS {
-        let row = adw::ActionRow::builder().title(t_dyn(flag.title)).subtitle(t_dyn(flag.about)).build();
-        // Changed ones stand out, like in the flags of a browser. The mark goes before the switch.
-        let changed = label(t("Changed"), &["vn-flag-changed"]);
-        changed.set_valign(gtk::Align::Center);
-        row.add_suffix(&changed);
-        let switch = gtk::Switch::builder().valign(gtk::Align::Center).build();
-        row.add_suffix(&switch);
-        row.set_activatable_widget(Some(&switch));
-        switch.connect_active_notify({
-            let st = st.clone();
-            move |s| {
-                if (flag.get)(&st.config.borrow()) != s.is_active() {
-                    st.update(|c| (flag.set)(c, s.is_active()));
-                }
-            }
-        });
-        // The search finds English and translated words alike.
-        let words = fold(&format!("{} {} {} {}", flag.title, flag.about, t_dyn(flag.title), t_dyn(flag.about)));
-        list.append(&row);
-        rows.push((flag, row, switch, changed, words));
+impl Default for AdvancedUi {
+    fn default() -> Self {
+        AdvancedUi { search: TextEdit::new("") }
     }
-    let none = adw::StatusPage::builder()
-        .paintable(&super::load_picture("magnifying-glass-tilted-left"))
-        .title(t("No settings found"))
-        .description(t("Try another word."))
-        .vexpand(true)
-        .build();
-    none.set_visible(false);
+}
 
-    let body = gtk::Box::new(gtk::Orientation::Vertical, 14);
-    body.set_margin_top(18);
-    body.set_margin_bottom(36);
-    body.set_margin_start(24);
-    body.set_margin_end(24);
-    body.append(&intro);
-    body.append(&list);
-    body.append(&none);
-    let clamp = adw::Clamp::builder().maximum_size(760).tightening_threshold(560).child(&body).build();
-    let scroll = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).child(&clamp).build();
-    super::smooth_scroll(&scroll);
-    let view = adw::ToolbarView::new();
-    view.add_top_bar(&header);
-    view.set_content(Some(&scroll));
-    // Typing anywhere on the page searches.
-    search.set_key_capture_widget(Some(&view));
+pub fn view(s: &Ui, _cx: &mut Cx<Ui>, p: &Pal) -> El {
+    let c = s.st.config.borrow().clone();
+    let defaults = Config::default();
+    let any_changed = FLAGS.iter().any(|f| (f.get)(&c) != (f.get)(&defaults));
+    let words: Vec<String> = fold(&s.advanced.search.text).split_whitespace().map(String::from).collect();
 
-    let rows = Rc::new(rows);
-    let sync = {
-        let (st, rows, reset) = (st.clone(), rows.clone(), reset.clone());
-        move || {
-            let c = st.config.borrow().clone();
-            let mut any = false;
-            for (flag, _, switch, changed, _) in rows.iter() {
-                let on = (flag.get)(&c);
-                if switch.is_active() != on {
-                    switch.set_active(on);
-                }
-                let differs = on != (flag.get)(&defaults);
-                changed.set_visible(differs);
-                any |= differs;
-            }
-            reset.set_sensitive(any);
-        }
-    };
-    sync();
-    st.subscribe(move |c| {
-        if matches!(c, Change::Settings) {
-            sync();
-        }
-    });
-    reset.connect_clicked({
-        let st = st.clone();
-        move |_| {
+    let back = widgets::button(p, "adv-back", Some("chevron-left"), t("Settings"), Kind::Normal)
+        .on_press(|s: &mut Ui| s.goto(Page::Settings));
+    let search = widgets::search_field(
+        p,
+        "adv-search",
+        &s.advanced.search,
+        t("Search advanced settings"),
+        |s: &mut Ui| &mut s.advanced.search,
+        |_s: &mut Ui, _tx: &mut Tx| {},
+        |_s: &mut Ui, _tx: &mut Tx| {},
+    );
+    let mut reset = widgets::button(p, "adv-reset", Some("rotate-ccw"), t("Reset all"), Kind::Normal)
+        .help(t("Puts every switch here back to how it came").to_string());
+    if any_changed {
+        reset = reset.on_press(|s: &mut Ui| {
             let defaults = Config::default();
-            st.update(|c| {
+            s.st.update(|c| {
                 for flag in FLAGS {
                     (flag.set)(c, (flag.get)(&defaults));
                 }
             });
-        }
-    });
-    search.connect_search_changed({
-        let (rows, list) = (rows.clone(), list.clone());
-        move |s| {
-            let words: Vec<String> = fold(&s.text()).split_whitespace().map(String::from).collect();
-            let mut found = false;
-            for (_, row, _, _, text) in rows.iter() {
-                let hit = words.iter().all(|w| text.contains(w.as_str()));
-                row.set_visible(hit);
-                found |= hit;
-            }
-            list.set_visible(found);
-            none.set_visible(!found);
-        }
-    });
+        });
+    } else {
+        reset = reset.opacity(0.45).disabled(true);
+    }
+    let tools = row()
+        .key("adv-tools")
+        .h(64.0)
+        .px(20.0)
+        .gap(10.0)
+        .center_y()
+        .child(back)
+        .child(search)
+        .child(reset)
+        .child(el().grow(1.0).h_full().window_drag());
 
-    let widget = adw::NavigationPage::builder().title(t("Advanced")).tag("advanced").child(&view).build();
-    AdvancedPage { widget, search }
+    let mut rows = Vec::new();
+    for (i, flag) in FLAGS.iter().enumerate() {
+        // The search finds English and translated words alike.
+        let hay = fold(&format!("{} {} {} {}", flag.title, flag.about, t_dyn(flag.title), t_dyn(flag.about)));
+        if !words.iter().all(|w| hay.contains(w.as_str())) {
+            continue;
+        }
+        let on = (flag.get)(&c);
+        let mut control = row().gap(10.0).center_y();
+        // Changed ones stand out, like in the flags of a browser.
+        if on != (flag.get)(&defaults) {
+            control = control.child(
+                el().h(22.0)
+                    .px(8.0)
+                    .radius(11.0)
+                    .center()
+                    .fill(p.accent.alpha(0.18))
+                    .child(text(t("Changed").to_string()).font(ty::KEY).color(p.accent_text)),
+            );
+        }
+        control = control.child(widgets::switch(p, format!("flag-{i}"), on, &t_dyn(flag.title)).on_press(
+            move |s: &mut Ui| {
+                let on = !(FLAGS[i].get)(&s.st.config.borrow());
+                s.st.update(|c| (FLAGS[i].set)(c, on));
+            },
+        ));
+        rows.push(widgets::setting(p, format!("flag-row-{i}"), None, &t_dyn(flag.title), &t_dyn(flag.about), control));
+    }
+    let list = if rows.is_empty() {
+        col()
+            .w_full()
+            .py(50.0)
+            .gap(8.0)
+            .items_center()
+            .child(icons::line("search", 40.0, p.faint))
+            .child(text(t("No settings found").to_string()).font(ty::TITLE).color(p.text))
+            .child(text(t("Try another word.").to_string()).font(ty::BODY).color(p.dim))
+    } else {
+        widgets::group(p, "adv-list", rows)
+    };
+    let body = col()
+        .w_full()
+        .max_w(760.0)
+        .gap(14.0)
+        .child(text(t("Advanced settings").to_string()).font(ty::BIG).color(p.text))
+        .child(
+            text(t("For tinkerers who want to set everything. Some are experiments and may change.").to_string())
+                .font(ty::BODY)
+                .color(p.dim)
+                .wrap(),
+        )
+        .child(list);
+    col().key("advanced-page").w_full().h_full().child(tools).child(
+        col().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).px(24.0).pt(10.0).pb(36.0).items_center().child(body),
+    )
 }

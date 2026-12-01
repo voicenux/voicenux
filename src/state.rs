@@ -6,8 +6,6 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gtk::glib;
-
 use crate::audio::easyeffects::Use as EasyEffects;
 use crate::audio::{Ctl, Device, Engine, Event, RtCmd};
 use crate::config::Config;
@@ -48,7 +46,7 @@ struct Listening {
     heard: Vec<f32>,
     rate: u32,
     /// Moves what was heard out of the ring. None once it ended by itself.
-    timer: Option<glib::SourceId>,
+    timer: Option<crate::exec::SourceId>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -104,19 +102,8 @@ pub struct ApiStatus {
     pub clients: usize,
 }
 
-/// Smoothed meter positions (0..1) for the widgets, updated once per frame.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Levels {
-    pub input: f32,
-    pub output: f32,
-    pub sounds: f32,
-    /// Seconds, from the frame clock.
-    pub time: f64,
-}
-
 pub struct State {
     pub keys: crate::shortcuts::Handle,
-    pub levels: Cell<Levels>,
     pub config: RefCell<Config>,
     pub voices: RefCell<Vec<Voice>>,
     pub library: RefCell<Library>,
@@ -153,7 +140,7 @@ pub struct State {
     voice_trash: RefCell<Vec<GoneVoice>>,
     /// Each deletion gets a fresh token so an old Undo note never clears a newer delete.
     trash_gen: Cell<u64>,
-    save_source: RefCell<Option<glib::SourceId>>,
+    save_source: RefCell<Option<crate::exec::SourceId>>,
 }
 
 pub type St = Rc<State>;
@@ -184,7 +171,6 @@ impl State {
         std::thread::spawn(move || crate::ai::install::forget_unused(&used));
         let st = Rc::new(State {
             keys: Rc::default(),
-            levels: Cell::default(),
             config: RefCell::new(config),
             voices: RefCell::new(voices),
             library: RefCell::new(Library::load()),
@@ -216,7 +202,7 @@ impl State {
         });
         st.push_all();
         let weak = Rc::downgrade(&st);
-        glib::spawn_future_local(async move {
+        crate::exec::spawn(async move {
             while let Ok(ev) = rx.recv().await {
                 let Some(st) = weak.upgrade() else { break };
                 st.on_event(ev);
@@ -297,23 +283,6 @@ impl State {
         }
     }
 
-    /// Reads the meters of the engine. The window calls this once per frame.
-    pub fn poll_levels(&self, now_us: i64) {
-        let m = &self.engine.meters;
-        let mut l = self.levels.get();
-        let now = now_us as f64 / 1e6;
-        let dt = (now - l.time).clamp(0.0, 0.1) as f32;
-        l.time = now;
-        let fall = (-dt / 0.22).exp();
-        for (v, peak) in
-            [(&mut l.input, m.input.take()), (&mut l.output, m.output.take()), (&mut l.sounds, m.sounds.take())]
-        {
-            let target = crate::ui::meter(peak);
-            *v = if target > *v { target } else { target + (*v - target) * fall };
-        }
-        self.levels.set(l);
-    }
-
     /// Closing the window keeps Voicenux running only when the tray can bring it back.
     pub fn runs_in_tray(&self) -> bool {
         self.config.borrow().close_to_tray && self.tray.get()
@@ -337,7 +306,7 @@ impl State {
             return;
         }
         let weak = Rc::downgrade(self);
-        let id = glib::timeout_add_local_once(std::time::Duration::from_millis(600), move || {
+        let id = crate::exec::timeout(std::time::Duration::from_millis(600), move || {
             if let Some(st) = weak.upgrade() {
                 st.save_source.borrow_mut().take();
                 st.config.borrow().save();
@@ -448,7 +417,7 @@ impl State {
         if pool.is_empty() {
             return false;
         }
-        let pick = glib::random_int_range(0, pool.len() as i32) as usize;
+        let pick = crate::exec::random_below(pool.len());
         let id = pool[pick].clone();
         self.set_voice(&id);
         true
@@ -980,12 +949,12 @@ impl State {
         self.engine.rt(RtCmd::Listen(Some(ring)));
         let started = std::time::Instant::now();
         let weak = Rc::downgrade(self);
-        let timer = glib::timeout_add_local(std::time::Duration::from_millis(50), move || {
-            let Some(st) = weak.upgrade() else { return glib::ControlFlow::Break };
+        let timer = crate::exec::interval(std::time::Duration::from_millis(50), move || {
+            let Some(st) = weak.upgrade() else { return false };
             if let Some(l) = st.listening.borrow_mut().as_mut() {
                 l.take_in();
                 if started.elapsed() < LISTEN_MAX {
-                    return glib::ControlFlow::Continue;
+                    return true;
                 }
                 l.timer = None;
             }
@@ -996,7 +965,7 @@ impl State {
                 st.heard.replace(Some((l.heard, l.rate)));
                 st.notify(Change::Toggles);
             }
-            glib::ControlFlow::Break
+            false
         });
         self.listening.replace(Some(Listening { ring: rx, heard: Vec::new(), rate, timer: Some(timer) }));
         crate::speech::prepare();
@@ -1095,7 +1064,7 @@ impl State {
             }
         });
         let weak = Rc::downgrade(self);
-        glib::spawn_future_local(async move {
+        crate::exec::spawn(async move {
             let Ok(data) = rx.recv().await else { return };
             let Some(st) = weak.upgrade() else { return };
             st.loading.borrow_mut().remove(&sound.id);
@@ -1204,6 +1173,21 @@ impl State {
         ids.sort();
         ids.dedup();
         ids
+    }
+
+    /// The sounds that play right now, with how far each one is, from 0 to 1. Rounded to steps
+    /// of 2 %, so the window draws again only when a pad shows more.
+    pub fn playing_progress(&self) -> Vec<(String, f32)> {
+        let mut v: Vec<(String, f32)> = self
+            .engine
+            .meters
+            .playing()
+            .into_iter()
+            .filter_map(|(rt, p)| Some((self.sound_id_of(rt)?, (p.clamp(0.0, 1.0) * 50.0).round() / 50.0)))
+            .collect();
+        v.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        v.dedup_by(|a, b| a.0 == b.0);
+        v
     }
 
     /// Plays a sound in the headphones only, to listen before adding or cutting it.
@@ -1384,7 +1368,7 @@ impl State {
             }
         });
         let weak = Rc::downgrade(self);
-        glib::spawn_future_local(async move {
+        crate::exec::spawn(async move {
             let mut failed = Vec::new();
             while let Ok((path, r)) = rx.recv().await {
                 let Some(st) = weak.upgrade() else { return };
@@ -1658,7 +1642,7 @@ impl State {
         }
         drop(tx);
         let weak = Rc::downgrade(self);
-        glib::spawn_future_local(async move {
+        crate::exec::spawn(async move {
             let (mut got, mut failed) = (0, 0);
             while let Ok(ok) = rx.recv().await {
                 if ok { got += 1 } else { failed += 1 }

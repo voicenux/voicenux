@@ -27,9 +27,9 @@ keyid="$(gpg --list-secret-keys --with-colons | awk -F: '/^sec:/ { print $5; exi
 mkdir -p "$pages/rpm"
 cp -- "$incoming"/*.rpm "$pages/rpm/"
 
-# One APT repository per distribution: each .deb depends on the GTK and
-# libadwaita it was built against, and its version carries the suffix saying
-# which one that was.
+# One APT repository per distribution: each .deb depends on the libraries it
+# was built against, and its version carries the suffix saying which one that
+# was.
 for suite in trixie:deb13 resolute:ubuntu26.04; do
 	codename="${suite%%:*}"
 	tag="${suite#*:}"

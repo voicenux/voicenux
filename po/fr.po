@@ -2473,3 +2473,15 @@ msgstr "Aiguë"
 
 msgid "There is no voice in this download that Voicenux can play."
 msgstr "Ce téléchargement ne contient aucune voix que Voicenux peut utiliser."
+
+msgid "Clear"
+msgstr "Effacer"
+
+msgid "Close"
+msgstr "Fermer"
+
+msgid "Name"
+msgstr "Nom"
+
+msgid "Sorted by name. Pick Your own order to move them."
+msgstr "Trié par nom. Choisis « Ton propre ordre » pour les déplacer."

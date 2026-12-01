@@ -2473,3 +2473,15 @@ msgstr "İnce"
 
 msgid "There is no voice in this download that Voicenux can play."
 msgstr "Bu indirmede Voicenux’un kullanabileceği bir ses yok."
+
+msgid "Clear"
+msgstr "Temizle"
+
+msgid "Close"
+msgstr "Kapat"
+
+msgid "Name"
+msgstr "Ad"
+
+msgid "Sorted by name. Pick Your own order to move them."
+msgstr "Ada göre sıralı. Taşımak için “Kendi sıran”ı seç."

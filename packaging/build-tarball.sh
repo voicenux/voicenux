@@ -5,7 +5,7 @@
 #
 # Like the deb and the rpm, it holds what `make install` produced, under a
 # folder named like the tarball. It is built on Arch, with the flags Arch
-# builds its own packages with, so it fits the GTK and libadwaita there.
+# builds its own packages with, so it fits the libraries there.
 #
 # Needs: make, cargo, clang, the packages check.yml installs, zstd.
 

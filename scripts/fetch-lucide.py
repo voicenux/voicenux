@@ -21,6 +21,12 @@ NAMES = """
     bug coffee flask-conical globe headphones keyboard mic mic-vocal plug scissors settings
     eye heart sparkles volume-2 zap sliders-horizontal rotate-ccw sun moon monitor
     package cpu timer waves user
+    star search shuffle plus folder folder-plus folder-open trash-2 play pause square x check
+    chevron-left chevron-right chevron-down chevron-up ellipsis ellipsis-vertical download
+    upload undo-2 redo-2 copy external-link info mic-off volume-x arrow-down-a-z list-ordered
+    grip-vertical pencil music arrow-up arrow-down image-plus file-up audio-lines circle-help
+    zoom-in zoom-out repeat layers wand-sparkles circle-stop house list-checks hard-drive
+    keyboard-music log-out power trophy radio-tower
 """.split()
 NUM = r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?"
 

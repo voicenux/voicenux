@@ -2473,3 +2473,15 @@ msgstr "Высокая"
 
 msgid "There is no voice in this download that Voicenux can play."
 msgstr "В этой загрузке нет голоса, который Voicenux может использовать."
+
+msgid "Clear"
+msgstr "Очистить"
+
+msgid "Close"
+msgstr "Закрыть"
+
+msgid "Name"
+msgstr "Название"
+
+msgid "Sorted by name. Pick Your own order to move them."
+msgstr "Отсортировано по названию. Выбери «Свой порядок», чтобы их двигать."

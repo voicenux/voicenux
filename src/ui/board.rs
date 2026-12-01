@@ -1,1120 +1,674 @@
 //! What the soundboard and the voice page share: a grid with folders on it, like a file manager.
-//! Tiles are picked with Ctrl+click and Shift+click, dragged to a new place or into a folder, and
-//! a folder opens when you hold a tile over it for a moment. Folders stay at the start and move
-//! among themselves. Moved tiles bounce in at their new place, a folder that takes some gulps.
+//! Tiles are picked with Ctrl+click and Shift+click, dragged to a new place or into a folder.
+//! Folders stay at the start and move among themselves.
 
-use std::cell::{Cell, RefCell};
-use std::collections::HashSet;
-use std::rc::Rc;
-use std::time::Duration;
+use rune::shape::{LineCap, Shape};
+use rune::{Color, Drag, El, Phase, Transition, Tx, col, el, row, text};
 
-use adw::prelude::*;
-use gtk::{gdk, glib};
-
-use super::{icon, label, popup};
+use super::theme::{Pal, motion, ty};
+use super::widgets::{self, At, Item, Kind};
+use super::{Ui, icons};
 use crate::i18n::{fill, t};
+use crate::state::St;
 
-/// What a grid with folders works on: the sounds of the soundboard, or the voices.
-pub trait Shelf {
-    fn folders(&self) -> Vec<String>;
-    fn folder_of(&self, id: &str) -> Option<String>;
-    /// All ids, in the order they are stored: a group that moves keeps this order.
-    fn order(&self) -> Vec<String>;
-    fn add_folder(&self, name: &str) -> String;
-    /// False when the new name is empty or taken.
-    fn rename_folder(&self, old: &str, new: &str) -> bool;
-    fn remove_folder(&self, name: &str);
-    fn move_folder(&self, name: &str, target: &str, after: bool);
-    fn move_to_folder(&self, ids: &[String], folder: Option<&str>);
-    fn move_items(&self, ids: &[String], target: &str, after: bool);
-    /// A short note at the bottom of the window.
-    fn note(&self, text: String);
+/// Which grid: the voices or the sounds.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Shelf {
+    Voices,
+    Sounds,
 }
 
-pub type Shared = Rc<dyn Shelf>;
-/// The id of the item a grid child shows. None for folders and anything else.
-pub type ItemOf = Rc<dyn Fn(&gtk::Widget) -> Option<String>>;
-/// The grid child of an item, and its face: the card that is pictured while dragging.
-pub type Faces = Rc<dyn Fn(&str) -> Option<(gtk::FlowBoxChild, gtk::Widget)>>;
-/// Goes into a folder, or back up with None.
-pub type Open = Rc<dyn Fn(Option<String>)>;
-pub type Folders = Rc<RefCell<Vec<(gtk::FlowBoxChild, String)>>>;
-
-/// The tiles picked with Ctrl+click or Shift+click, for Delete and Move. While some are, a click
-/// picks instead of doing what it does.
-#[derive(Default)]
-pub struct Picks {
-    pub ids: RefCell<HashSet<String>>,
-    /// Where Shift+click starts its row of picks.
-    pub anchor: RefCell<Option<String>>,
-}
-
-impl Picks {
-    pub fn is_empty(&self) -> bool {
-        self.ids.borrow().is_empty()
-    }
-
-    pub fn list(&self) -> Vec<String> {
-        self.ids.borrow().iter().cloned().collect()
-    }
-
-    pub fn toggle(&self, id: &str) {
-        let mut ids = self.ids.borrow_mut();
-        if !ids.remove(id) {
-            ids.insert(id.to_string());
+impl Shelf {
+    pub fn folders(self, st: &St) -> Vec<String> {
+        match self {
+            Shelf::Voices => st.config.borrow().voice_folders.clone(),
+            Shelf::Sounds => st.library.borrow().folders.clone(),
         }
-        *self.anchor.borrow_mut() = Some(id.to_string());
     }
 
-    pub fn clear(&self) {
-        self.ids.borrow_mut().clear();
-        self.anchor.borrow_mut().take();
+    pub fn folder_of(self, st: &St, id: &str) -> Option<String> {
+        match self {
+            Shelf::Voices => st.voice_folder(id),
+            Shelf::Sounds => st.library.borrow().find(id).and_then(|s| s.folder.clone()),
+        }
     }
 
-    /// Every one of these, the tiles on the grid right now, is picked.
+    /// All ids, in the order they are stored: a group that moves keeps this order.
+    pub fn order(self, st: &St) -> Vec<String> {
+        match self {
+            Shelf::Voices => st.voices_shown(),
+            Shelf::Sounds => st.library.borrow().sound.iter().map(|s| s.id.clone()).collect(),
+        }
+    }
+
+    pub fn add_folder(self, st: &St, name: &str) -> String {
+        match self {
+            Shelf::Voices => st.add_voice_folder(name),
+            Shelf::Sounds => st.add_folder(name),
+        }
+    }
+
+    pub fn rename_folder(self, st: &St, old: &str, new: &str) -> bool {
+        match self {
+            Shelf::Voices => st.rename_voice_folder(old, new),
+            Shelf::Sounds => st.rename_folder(old, new),
+        }
+    }
+
+    pub fn remove_folder(self, st: &St, name: &str) {
+        match self {
+            Shelf::Voices => st.remove_voice_folder(name),
+            Shelf::Sounds => st.remove_folder(name),
+        }
+    }
+
+    pub fn move_folder(self, st: &St, name: &str, target: &str, after: bool) {
+        match self {
+            Shelf::Voices => st.move_voice_folder(name, target, after),
+            Shelf::Sounds => st.move_folder(name, target, after),
+        }
+    }
+
+    pub fn move_to_folder(self, st: &St, ids: &[String], folder: Option<&str>) {
+        match self {
+            Shelf::Voices => st.voices_to_folder(ids, folder),
+            Shelf::Sounds => st.move_to_folder(ids, folder),
+        }
+    }
+
+    pub fn move_items(self, st: &St, ids: &[String], target: &str, after: bool) {
+        match self {
+            Shelf::Voices => st.move_voices(ids, target, after),
+            Shelf::Sounds => st.move_sounds(ids, target, after),
+        }
+    }
+
+    fn board(self, s: &mut Ui) -> &mut Board {
+        match self {
+            Shelf::Voices => &mut s.voices.board,
+            Shelf::Sounds => &mut s.sounds.board,
+        }
+    }
+
+    fn board_ref(self, s: &Ui) -> &Board {
+        match self {
+            Shelf::Voices => &s.voices.board,
+            Shelf::Sounds => &s.sounds.board,
+        }
+    }
+
+    fn count_text(self, n: usize) -> String {
+        match (self, n) {
+            (_, 0) => t("Empty").to_string(),
+            (Shelf::Voices, 1) => t("1 voice").to_string(),
+            (Shelf::Sounds, 1) => t("1 sound").to_string(),
+            (Shelf::Voices, n) => fill(t("{} voices"), &[&n.to_string()]),
+            (Shelf::Sounds, n) => fill(t("{} sounds"), &[&n.to_string()]),
+        }
+    }
+}
+
+/// What a tile is, for drops.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Tile {
+    Item(String),
+    Folder(String),
+    /// The way back up, over the grid.
+    Up,
+}
+
+/// Where a drag would land.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Target {
+    /// Next to an item, after it when true.
+    Next(String, bool),
+    /// Into a folder.
+    Into(String),
+    /// Next to a folder, for a folder that moves.
+    NextFolder(String, bool),
+    /// Out of the folder, back to the top.
+    Up,
+}
+
+/// A drag of tiles, or of a folder.
+#[derive(Clone, Debug)]
+pub struct Dragging {
+    pub ids: Vec<String>,
+    pub folder: Option<String>,
+    /// The picture under the pointer.
+    pub icon: String,
+    /// Where the pointer is, in the window.
+    pub x: f32,
+    pub y: f32,
+    pub target: Option<Target>,
+}
+
+#[derive(Default)]
+pub struct Board {
+    /// The folder the grid shows, None for the top.
+    pub folder: Option<String>,
+    /// Picked tiles. While some are, a click picks instead of doing what it does.
+    pub picks: Vec<String>,
+    /// Where Shift+click starts its row of picks.
+    pub anchor: Option<String>,
+    pub drag: Option<Dragging>,
+    /// The folder under the pointer: it opens its front a little.
+    pub hover: Option<String>,
+}
+
+impl Board {
+    pub fn open(&mut self, folder: Option<String>) {
+        self.folder = folder;
+        self.picks.clear();
+        self.anchor = None;
+    }
+
+    pub fn toggle(&mut self, id: &str) {
+        match self.picks.iter().position(|p| p == id) {
+            Some(i) => {
+                self.picks.remove(i);
+            }
+            None => self.picks.push(id.to_string()),
+        }
+        self.anchor = Some(id.to_string());
+    }
+
+    pub fn picked(&self, id: &str) -> bool {
+        self.picks.iter().any(|p| p == id)
+    }
+
+    /// Every one of these tiles is picked.
     pub fn all_of(&self, shown: &[String]) -> bool {
-        let ids = self.ids.borrow();
-        !shown.is_empty() && shown.iter().all(|id| ids.contains(id))
+        !shown.is_empty() && shown.iter().all(|id| self.picked(id))
+    }
+
+    /// Keeps only picks that still exist.
+    pub fn keep(&mut self, exists: impl Fn(&str) -> bool) {
+        self.picks.retain(|p| exists(p));
     }
 
     /// The picked ones in the order of the shelf.
-    pub fn in_order(&self, shelf: &Shared) -> Vec<String> {
-        let ids = self.ids.borrow();
-        shelf.order().into_iter().filter(|id| ids.contains(id)).collect()
+    pub fn in_order(&self, st: &St, shelf: Shelf) -> Vec<String> {
+        shelf.order(st).into_iter().filter(|id| self.picked(id)).collect()
     }
 }
 
-/// The ids of the items the grid shows right now, in its order.
-pub fn shown_items(grid: &gtk::FlowBox, item_of: &ItemOf) -> Vec<String> {
-    let mut ids = Vec::new();
-    let mut child = grid.first_child();
-    while let Some(c) = child {
-        if c.is_visible()
-            && let Some(id) = item_of(&c)
-        {
-            ids.push(id);
-        }
-        child = c.next_sibling();
+/// A click on a tile with Ctrl or Shift picks it, like in a file manager: Shift picks all tiles
+/// from the last pick to this one. Gives true when it picked.
+pub fn pick_click(s: &mut Ui, shelf: Shelf, id: &str, shown: &[String], tx: &mut Tx) -> bool {
+    let m = tx.mods();
+    let board = shelf.board(s);
+    if !(m.ctrl || m.shift || !board.picks.is_empty()) {
+        return false;
     }
-    ids
-}
-
-/// The area for a tip to right-click a free spot, looked up again every frame: [`free_spot`],
-/// which keeps the one it showed while that stays in sight.
-pub fn spot_finder(grid: &gtk::FlowBox, scroll: &gtk::ScrolledWindow) -> super::tour::Area {
-    let (grid, scroll, shown) = (grid.downgrade(), scroll.downgrade(), Cell::new(None));
-    Rc::new(move || {
-        let spot = free_spot(&grid.upgrade()?, &scroll.upgrade()?, shown.get());
-        shown.set(spot);
-        spot
-    })
-}
-
-/// A free spot among the tiles that is in sight in `scroll`, for the tip to right-click one, in
-/// the coordinates of `grid`: after the last tile when its row has room, a gap between two tiles
-/// of a row, or between two rows. `keep` is the spot shown so far: while it stays in sight, it
-/// stays, so the mark does not hop when the list scrolls.
-pub fn free_spot(
-    grid: &gtk::FlowBox,
-    scroll: &gtk::ScrolledWindow,
-    keep: Option<gtk::graphene::Rect>,
-) -> Option<gtk::graphene::Rect> {
-    let mut cells: Vec<gtk::graphene::Rect> = Vec::new();
-    let mut child = grid.first_child();
-    while let Some(c) = child {
-        if c.is_visible()
-            && let Some(r) = c.compute_bounds(grid)
-        {
-            cells.push(r);
-        }
-        child = c.next_sibling();
-    }
-    // In the order on screen, rows from the top: the widgets are in the order they came in, not
-    // in the sorted one.
-    cells.sort_by(|a, b| a.y().total_cmp(&b.y()).then(a.x().total_cmp(&b.x())));
-    let in_sight = |r: &gtk::graphene::Rect| {
-        let top = grid.compute_point(scroll, &gtk::graphene::Point::new(r.x(), r.y()));
-        top.is_some_and(|p| p.y() >= 0.0 && p.y() + r.height() <= scroll.height() as f32)
-    };
-    let mut spots: Vec<gtk::graphene::Rect> = Vec::new();
-    let gap = grid.column_spacing() as f32;
-    if let Some(last) = cells.last() {
-        let free = gtk::graphene::Rect::new(last.x() + last.width() + gap, last.y(), last.width(), last.height());
-        if free.x() + free.width() <= grid.width() as f32 {
-            spots.push(free);
-        }
-    }
-    for w in cells.windows(2).filter(|w| (w[0].y() - w[1].y()).abs() < 1.0) {
-        let left = w[0].x() + w[0].width();
-        spots.push(gtk::graphene::Rect::new(left, w[0].y(), w[1].x() - left, w[0].height()));
-    }
-    // Between two rows, under the first tile of the upper one: for a list one tile wide.
-    for w in cells.windows(2).filter(|w| w[1].y() > w[0].y() + w[0].height()) {
-        let row_start = cells.iter().find(|c| (c.y() - w[0].y()).abs() < 1.0).unwrap_or(&w[0]);
-        let bottom = w[0].y() + w[0].height();
-        spots.push(gtk::graphene::Rect::new(row_start.x(), bottom, row_start.width(), w[1].y() - bottom));
-    }
-    let spots: Vec<_> = spots.into_iter().filter(|r| r.width() > 4.0 && r.height() > 4.0 && in_sight(r)).collect();
-    let same = |a: &gtk::graphene::Rect, b: &gtk::graphene::Rect| {
-        (a.x() - b.x()).abs() < 1.0 && (a.y() - b.y()).abs() < 1.0 && (a.width() - b.width()).abs() < 1.0
-    };
-    if let Some(k) = keep
-        && spots.iter().any(|s| same(s, &k))
-    {
-        return Some(k);
-    }
-    spots.into_iter().next()
-}
-
-/// What a drop moves: the picked tiles when the dragged one is one of them, in the order of the
-/// shelf, else just the dragged one.
-pub fn group_of(shelf: &Shared, picks: &Picks, id: &str) -> Vec<String> {
-    if picks.ids.borrow().contains(id) { picks.in_order(shelf) } else { vec![id.to_string()] }
-}
-
-/// Tiles that just moved, to bounce in at their new place once the grid shows them there, and the
-/// folder that took some, to gulp. The pages play them after they built or sorted the grid.
-#[derive(Default)]
-pub struct Landing {
-    pub items: RefCell<HashSet<String>>,
-    pub folder: RefCell<Option<String>>,
-    pub moved_folder: RefCell<Option<String>>,
-}
-
-impl Landing {
-    pub fn play(&self, child_of: impl Fn(&str) -> Option<gtk::Widget>, folders: &Folders) {
-        for id in self.items.borrow_mut().drain() {
-            if let Some(c) = child_of(&id) {
-                bounce(&c, "vn-landed");
+    match board.anchor.clone().filter(|a| m.shift && shown.iter().any(|i| i == a)) {
+        Some(anchor) => {
+            let (mut on, mut range) = (false, Vec::new());
+            for i in shown {
+                let edge = *i == anchor || i == id;
+                if edge || on {
+                    range.push(i.clone());
+                }
+                if edge && anchor != id {
+                    on = !on;
+                }
             }
-        }
-        let gulp = self.folder.borrow_mut().take();
-        let moved = self.moved_folder.borrow_mut().take();
-        for (c, name) in folders.borrow().iter() {
-            if gulp.as_ref() == Some(name) {
-                bounce(c, "vn-gulp");
-            } else if moved.as_ref() == Some(name) {
-                bounce(c, "vn-landed");
-            }
-        }
-    }
-}
-
-/// Plays a one-off animation on a widget: the class starts it, and goes again when it is done,
-/// so the next time starts it again too.
-pub fn bounce(w: &impl IsA<gtk::Widget>, class: &'static str) {
-    let w = w.as_ref();
-    w.remove_css_class(class);
-    w.add_css_class(class);
-    let weak = w.downgrade();
-    glib::timeout_add_local_once(Duration::from_millis(700), move || {
-        if let Some(w) = weak.upgrade() {
-            w.remove_css_class(class);
-        }
-    });
-}
-
-/// A tile that is dragged, by id. A type of its own, so plain text drags never drop onto tiles.
-#[derive(Clone, Debug, glib::Boxed)]
-#[boxed_type(name = "VoicenuxItemDrag")]
-struct ItemDrag(String);
-
-/// Lets a tile be dragged: onto the grid to move it, or onto a folder to put it there. A picked
-/// tile takes the other picked ones along, and they show as a little stack under the pointer.
-pub fn drag_source(child: &gtk::FlowBoxChild, face: &gtk::Widget, id: &str, picks: &Rc<Picks>, faces: &Faces) {
-    let drag = gtk::DragSource::new();
-    drag.set_actions(gdk::DragAction::MOVE);
-    // Where the tile was grabbed, so the picture under the pointer hangs from the same spot.
-    let grabbed = Rc::new(Cell::new((0.0, 0.0)));
-    let dimmed: Rc<RefCell<Vec<gtk::FlowBoxChild>>> = Rc::default();
-    drag.connect_prepare({
-        let (grabbed, id) = (grabbed.clone(), id.to_string());
-        move |_, x, y| {
-            grabbed.set((x, y));
-            Some(gdk::ContentProvider::for_value(&ItemDrag(id.clone()).to_value()))
-        }
-    });
-    drag.connect_drag_begin({
-        let (face, picks, faces, id, dimmed) =
-            (face.downgrade(), picks.clone(), faces.clone(), id.to_string(), dimmed.clone());
-        move |src, _| {
-            let Some(face) = face.upgrade() else { return };
-            let ids: Vec<String> = if picks.ids.borrow().contains(&id) { picks.list() } else { vec![id.clone()] };
-            let others: Vec<gtk::Widget> = ids
-                .iter()
-                .filter(|i| **i != id)
-                .filter_map(|i| faces(i).map(|(_, f)| f))
-                .filter(|f| f.is_mapped())
-                .take(2)
-                .collect();
-            let (x, y) = grabbed.get();
-            src.set_icon(Some(&drag_picture(&face, &others, ids.len())), x as i32, y as i32);
-            for i in &ids {
-                if let Some((c, _)) = faces(i) {
-                    c.add_css_class("vn-dragging");
-                    dimmed.borrow_mut().push(c);
+            for i in range {
+                if !board.picked(&i) {
+                    board.picks.push(i);
                 }
             }
         }
-    });
-    drag.connect_drag_end(move |_, _, _| {
-        for c in dimmed.borrow_mut().drain(..) {
-            c.remove_css_class("vn-dragging");
-        }
-    });
-    child.add_controller(drag);
-}
-
-/// What hangs under the pointer while dragging: a still picture of the tile, since it may leave
-/// the grid on the way, into another folder. With more tiles, the others stack up behind it, and a
-/// badge says how many.
-fn drag_picture(face: &gtk::Widget, others: &[gtk::Widget], count: usize) -> gdk::Paintable {
-    let still = |w: &gtk::Widget| gtk::WidgetPaintable::new(Some(w)).current_image();
-    if count <= 1 {
-        return still(face);
+        None => board.toggle(id),
     }
-    const STEP: f32 = 9.0;
-    let (w, h) = (face.width() as f32, face.height() as f32);
-    // Tiles in other folders are not on screen to take a picture of: the face stands in for them.
-    let behind: Vec<gdk::Paintable> = match others {
-        [] => vec![still(face)],
-        _ => others.iter().map(still).collect(),
-    };
-    let snap = gtk::Snapshot::new();
-    for (i, p) in behind.iter().enumerate().rev() {
-        let off = STEP * (i + 1) as f32;
-        snap.save();
-        snap.translate(&gtk::graphene::Point::new(off, off));
-        snap.push_opacity(0.85 - 0.2 * i as f64);
-        p.snapshot(&snap, w as f64, h as f64);
-        snap.pop();
-        snap.restore();
-    }
-    still(face).snapshot(&snap, w as f64, h as f64);
-    let d = 26.0;
-    let badge = gtk::graphene::Rect::new(w - d - 6.0, 6.0, d, d);
-    snap.push_rounded_clip(&gtk::gsk::RoundedRect::from_rect(badge, d / 2.0));
-    snap.append_color(&gdk::RGBA::new(0.23, 0.51, 0.96, 1.0), &badge);
-    snap.pop();
-    let layout = face.create_pango_layout(Some(&count.to_string()));
-    layout.set_font_description(Some(&gtk::pango::FontDescription::from_string("Bold 11")));
-    let (lw, lh) = layout.pixel_size();
-    snap.save();
-    snap.translate(&gtk::graphene::Point::new(badge.x() + (d - lw as f32) / 2.0, badge.y() + (d - lh as f32) / 2.0));
-    snap.append_layout(&layout, &gdk::RGBA::WHITE);
-    snap.restore();
-    let size = gtk::graphene::Size::new(w + STEP * behind.len() as f32, h + STEP * behind.len() as f32);
-    snap.to_paintable(Some(&size)).unwrap_or_else(|| still(face))
+    true
 }
 
-/// Opens something when a tile is held over a drop target for a moment, like spring-loaded
-/// folders in a file manager: drag a tile out, back up and into another folder in one go. Enter
-/// starts the wait, leave or drop ends it.
-#[derive(Clone, Default)]
-pub struct Spring(Rc<RefCell<Option<glib::SourceId>>>);
-
-impl Spring {
-    pub fn arm(&self, open: impl FnOnce() + 'static) {
-        self.cancel();
-        let slot = self.0.clone();
-        let id = glib::timeout_add_local_once(Duration::from_millis(650), move || {
-            // Gone before it runs, so a late cancel does not remove a source that is done.
-            slot.borrow_mut().take();
-            open();
-        });
-        *self.0.borrow_mut() = Some(id);
-    }
-
-    pub fn cancel(&self) {
-        if let Some(id) = self.0.borrow_mut().take() {
-            id.remove();
-        }
-    }
-}
-
-/// The gap a drop at `x`, `y` of `area` lands in, among the tiles of the grid that `keep` takes:
-/// like the cursor in a text, in the row under the pointer or the nearest row, before the first
-/// tile whose middle is right of it, else after the last tile of the row. It gives the tiles on
-/// both sides of the gap in that row, so the empty end of a row means after its last tile.
-fn gap_at(
-    area: &gtk::Widget,
-    grid: &gtk::FlowBox,
-    x: f64,
-    y: f64,
-    keep: &dyn Fn(&gtk::Widget) -> bool,
-) -> Option<(Option<gtk::Widget>, Option<gtk::Widget>)> {
-    if !grid.is_mapped() {
-        return None;
-    }
-    let p = area.compute_point(grid, &gtk::graphene::Point::new(x as f32, y as f32))?;
-    let (x, y) = (p.x(), p.y());
-    let mut cells: Vec<(gtk::Widget, gtk::graphene::Rect)> = Vec::new();
-    let mut child = grid.first_child();
-    while let Some(c) = child {
-        if c.is_visible()
-            && keep(&c)
-            && let Some(r) = c.compute_bounds(grid)
-        {
-            cells.push((c.clone(), r));
-        }
-        child = c.next_sibling();
-    }
-    let off = |r: &gtk::graphene::Rect| (r.y() - y).max(y - r.y() - r.height()).max(0.0);
-    let row = cells.iter().map(|(_, r)| *r).min_by(|a, b| off(a).total_cmp(&off(b)))?.y();
-    let mut line: Vec<_> = cells.into_iter().filter(|(_, r)| (r.y() - row).abs() < 1.0).collect();
-    line.sort_by(|a, b| a.1.x().total_cmp(&b.1.x()));
-    let right = line.iter().position(|(_, r)| x < r.x() + r.width() / 2.0).unwrap_or(line.len());
-    let left = right.checked_sub(1).map(|i| line[i].0.clone());
-    let right = line.get(right).map(|(c, _)| c.clone());
-    Some((left, right))
-}
-
-/// Lights up both tiles at a gap, at the edge that faces it, and remembers them to put them out.
-/// The same gap again changes nothing, so the light does not start over with every move.
-#[derive(Clone, Default)]
-struct GapMark(Rc<RefCell<Vec<(gtk::Widget, &'static str)>>>);
-
-impl GapMark {
-    fn show(&self, gap: (Option<gtk::Widget>, Option<gtk::Widget>)) {
-        let lit: Vec<(gtk::Widget, &'static str)> = [(gap.0, "vn-drop-after"), (gap.1, "vn-drop-before")]
-            .into_iter()
-            .filter_map(|(c, k)| Some((c?, k)))
-            .collect();
-        if *self.0.borrow() == lit {
-            return;
-        }
-        self.clear();
-        for (c, class) in &lit {
-            c.add_css_class(class);
-        }
-        *self.0.borrow_mut() = lit;
-    }
-
-    fn clear(&self) {
-        for (c, class) in self.0.borrow_mut().drain(..) {
-            c.remove_css_class(class);
-        }
-    }
-}
-
-/// Before the tile right of a gap, or after the one left of it at the end of a row.
-fn place(gap: (Option<gtk::Widget>, Option<gtk::Widget>)) -> Option<(gtk::Widget, bool)> {
-    match gap {
-        (_, Some(r)) => Some((r, false)),
-        (Some(l), None) => Some((l, true)),
-        (None, None) => None,
-    }
-}
-
-/// Drops anywhere on the grid area move tiles: into the gap nearest the pointer, with both tiles
-/// at the gap lit up. A tile from another folder comes into the one shown, together with the
-/// other picked ones, also when the folder is empty. `can_order` says if a place in the order
-/// means anything right now: not when the grid is sorted by name, say. `can_take` says if tiles
-/// from other folders may come in: not in a view that is only a filter, like the favorites.
-#[allow(clippy::too_many_arguments)]
-pub fn drop_on_grid(
-    shelf: &Shared,
-    area: &impl IsA<gtk::Widget>,
-    grid: &gtk::FlowBox,
-    item_of: &ItemOf,
-    shown: &Rc<RefCell<Option<String>>>,
-    picks: &Rc<Picks>,
-    sync_picks: &Rc<dyn Fn()>,
-    can_order: Rc<dyn Fn() -> bool>,
-    can_take: Rc<dyn Fn() -> bool>,
-    landing: &Rc<Landing>,
-) {
-    let mark = GapMark::default();
-    let nearest = {
-        let (area, grid, item_of) = (area.as_ref().downgrade(), grid.downgrade(), item_of.clone());
-        move |x: f64, y: f64| {
-            // Folders are no place in the order: a drop on one goes into it.
-            let is_item = |c: &gtk::Widget| item_of(c).is_some();
-            gap_at(&area.upgrade()?, &grid.upgrade()?, x, y, &is_item)
-        }
-    };
-    let elsewhere = {
-        let (shelf, shown) = (shelf.clone(), shown.clone());
-        move |id: &str| can_take() && shelf.folder_of(id) != *shown.borrow()
-    };
-    // Where a drop of `from` would land, by the gap. None when it would change nothing, like the
-    // gaps right next to the dragged tile: those do not light up or open.
-    let spot_for = {
-        let (shelf, picks, grid, item_of) = (shelf.clone(), picks.clone(), grid.downgrade(), item_of.clone());
-        move |from: Option<&str>, gap: (Option<gtk::Widget>, Option<gtk::Widget>)| {
-            let (c, after) = place(gap)?;
-            let target = item_of(&c)?;
-            let (Some(from), Some(grid)) = (from, grid.upgrade()) else { return Some((target, after)) };
-            let shown = shown_items(&grid, &item_of);
-            // Tiles from another folder come in at any gap.
-            if !shown.iter().any(|s| s == from) {
-                return Some((target, after));
-            }
-            let mut moved = shown.clone();
-            crate::order::move_group(&mut moved, |s| s.as_str(), &group_of(&shelf, &picks, from), &target, after);
-            (moved != shown).then_some((target, after))
-        }
-    };
-    let drop = gtk::DropTarget::new(ItemDrag::static_type(), gdk::DragAction::MOVE);
-    // The dragged id, already while it moves over: a tile from elsewhere may come in anywhere.
-    drop.set_preload(true);
-    drop.connect_motion({
-        let (mark, nearest, elsewhere, can_order, spot_for) =
-            (mark.clone(), nearest.clone(), elsewhere.clone(), can_order.clone(), spot_for.clone());
-        move |target, x, y| {
-            let id = target.value().and_then(|v| v.get::<ItemDrag>().ok()).map(|d| d.0);
-            if can_order()
-                && let Some(gap) = nearest(x, y)
-                && spot_for(id.as_deref(), gap.clone()).is_some()
-            {
-                mark.show(gap);
-                return gdk::DragAction::MOVE;
-            }
-            mark.clear();
-            if id.is_some_and(|id| elsewhere(&id)) { gdk::DragAction::MOVE } else { gdk::DragAction::empty() }
-        }
-    });
-    drop.connect_leave({
-        let mark = mark.clone();
-        move |_| mark.clear()
-    });
-    drop.connect_drop({
-        let (shelf, shown, picks, sync_picks, landing) =
-            (shelf.clone(), shown.clone(), picks.clone(), sync_picks.clone(), landing.clone());
-        move |_, value, x, y| {
-            mark.clear();
-            let Ok(ItemDrag(from)) = value.get::<ItemDrag>() else { return false };
-            let spot = can_order().then(|| nearest(x, y)).flatten().and_then(|gap| spot_for(Some(&from), gap));
-            let group = group_of(&shelf, &picks, &from);
-            let into = elsewhere(&from);
-            if !into && spot.is_none() {
-                return false;
-            }
-            // Into another folder, the picks are done. Moved within one, they stay picked.
-            if into {
-                picks.clear();
-                sync_picks();
-            }
-            landing.items.borrow_mut().extend(group.iter().cloned());
-            // After the drop is done: moving builds the grid again, with the dragged tiles in it.
-            let (shelf, folder) = (shelf.clone(), shown.borrow().clone());
-            glib::idle_add_local_once(move || {
-                if into {
-                    shelf.move_to_folder(&group, folder.as_deref());
-                }
-                if let Some((target, after)) = spot {
-                    shelf.move_items(&group, &target, after);
-                }
-            });
-            true
-        }
-    });
-    area.as_ref().add_controller(drop);
-}
-
-/// A folder that is dragged, by name. A type of its own, so places for tiles do not take it.
-#[derive(Clone, Debug, glib::Boxed)]
-#[boxed_type(name = "VoicenuxFolderDrag")]
-struct FolderDrag(String);
-
-/// Folders stay at the start of the grid, but move among themselves: a dragged folder lands in
-/// the gap between two others, and both of them light up like for tiles.
-pub fn drop_folders_on_grid(
-    shelf: &Shared,
-    area: &impl IsA<gtk::Widget>,
-    grid: &gtk::FlowBox,
-    folders: &Folders,
-    landing: &Rc<Landing>,
-) {
-    let mark = GapMark::default();
-    let nearest = {
-        let (area, grid, folders) = (area.as_ref().downgrade(), grid.downgrade(), folders.clone());
-        move |x: f64, y: f64| {
-            let is_folder = |c: &gtk::Widget| folders.borrow().iter().any(|(t, _)| t.upcast_ref::<gtk::Widget>() == c);
-            gap_at(&area.upgrade()?, &grid.upgrade()?, x, y, &is_folder)
-        }
-    };
-    // Where a drop of the folder `name` would land. None when it would change nothing, like the
-    // gaps right next to it: those do not light up.
-    let spot_for = {
-        let (shelf, folders) = (shelf.clone(), folders.clone());
-        move |name: Option<&str>, gap: (Option<gtk::Widget>, Option<gtk::Widget>)| {
-            let (c, after) = place(gap)?;
-            let target =
-                folders.borrow().iter().find(|(t, _)| t.upcast_ref::<gtk::Widget>() == &c).map(|(_, n)| n.clone())?;
-            let Some(name) = name else { return Some((target, after)) };
-            let list = shelf.folders();
-            let mut moved = list.clone();
-            crate::order::move_one(&mut moved, name, &target, after);
-            (moved != list).then_some((target, after))
-        }
-    };
-    let drop = gtk::DropTarget::new(FolderDrag::static_type(), gdk::DragAction::MOVE);
-    // The dragged folder, already while it moves over.
-    drop.set_preload(true);
-    drop.connect_motion({
-        let (mark, nearest, spot_for) = (mark.clone(), nearest.clone(), spot_for.clone());
-        move |target, x, y| {
-            let name = target.value().and_then(|v| v.get::<FolderDrag>().ok()).map(|FolderDrag(n)| n);
-            match nearest(x, y) {
-                Some(gap) if spot_for(name.as_deref(), gap.clone()).is_some() => {
-                    mark.show(gap);
-                    gdk::DragAction::MOVE
-                }
-                _ => {
-                    mark.clear();
-                    gdk::DragAction::empty()
-                }
-            }
-        }
-    });
-    drop.connect_leave({
-        let mark = mark.clone();
-        move |_| mark.clear()
-    });
-    drop.connect_drop({
-        let (shelf, landing) = (shelf.clone(), landing.clone());
-        move |_, value, x, y| {
-            mark.clear();
-            let Ok(FolderDrag(name)) = value.get::<FolderDrag>() else { return false };
-            let Some((target, after)) = nearest(x, y).and_then(|gap| spot_for(Some(&name), gap)) else { return false };
-            *landing.moved_folder.borrow_mut() = Some(name.clone());
-            // After the drop is done: moving builds the grid again, this folder too.
-            let shelf = shelf.clone();
-            glib::idle_add_local_once(move || shelf.move_folder(&name, &target, after));
-            true
-        }
-    });
-    area.as_ref().add_controller(drop);
-}
-
-/// How a folder tile fits in with the tiles around it: its card class, size and title class.
-pub struct TileLook {
-    pub card: &'static str,
-    pub size: (i32, i32),
-    pub title: &'static str,
-}
-
-/// A folder on the grid, as big as the other tiles: a glass folder with up to three pictures of
-/// what is in it peeking out and showing through its front, and under it the name and `count`.
-pub fn folder_tile(name: &str, icons: &[String], count: &str, look: &TileLook) -> gtk::FlowBoxChild {
-    let tile = gtk::Box::new(gtk::Orientation::Vertical, 8);
-    tile.add_css_class(look.card);
-    tile.add_css_class("vn-folder");
-    tile.set_size_request(look.size.0, look.size.1);
-    // Drawn back to front, as high as the picture of a tile: the back with its tab, the
-    // pictures, then the glass front.
-    let art = gtk::Fixed::new();
-    art.set_size_request(100, 84);
-    art.set_halign(gtk::Align::Center);
-    art.set_can_target(false);
-    // The flap of the front tips out of it, and the pictures jump above it.
-    art.set_overflow(gtk::Overflow::Visible);
-    art.put(&folder_glass(100, 84, true), 0.0, 0.0);
-    // One picture sits deep in the folder, more of them fan out.
-    let spots: &[(f64, f64, &str)] = match icons.len() {
-        0 => &[],
-        1 => &[(32.0, 24.0, "vn-peek-mid")],
-        2 => &[(18.0, 18.0, "vn-peek-left"), (46.0, 18.0, "vn-peek-right")],
-        _ => &[(6.0, 20.0, "vn-peek-left"), (32.0, 12.0, "vn-peek-mid"), (58.0, 20.0, "vn-peek-right")],
-    };
-    for (pic, (x, y, class)) in icons.iter().zip(spots) {
-        let img = icon(pic, 36);
-        img.add_css_class("vn-peek");
-        img.add_css_class(class);
-        art.put(&img, *x, *y);
-    }
-    let front = folder_glass(100, 46, false);
-    front.add_css_class("vn-folder-front");
-    art.put(&front, 0.0, 38.0);
-    tile.append(&art);
-    let title = label(name, &[look.title]);
-    title.set_ellipsize(gtk::pango::EllipsizeMode::End);
-    title.set_max_width_chars(14);
-    tile.append(&title);
-    tile.append(&label(count, &["dim-label", "caption"]));
-
-    let lift = gtk::Overlay::new();
-    lift.add_css_class("vn-lift");
-    lift.set_child(Some(&tile));
-    let child = gtk::FlowBoxChild::new();
-    child.set_child(Some(&lift));
-    child.set_tooltip_text(Some(name));
-    child
-}
-
-/// A glass part of a folder: the back with its tab as one shape, or the front. White and see
-/// through in dark mode, a light blue in light mode, so it shows on the white cards there.
-fn folder_glass(w: i32, h: i32, back: bool) -> gtk::DrawingArea {
-    let area = gtk::DrawingArea::new();
-    area.set_content_width(w);
-    area.set_content_height(h);
-    area.set_can_target(false);
-    area.set_draw_func(move |_, cr, w, h| {
-        use std::f64::consts::PI;
-        let dark = adw::StyleManager::default().is_dark();
-        let (w, h) = (w as f64, h as f64);
-        let (l, r, b) = (0.5, w - 0.5, h - 0.5);
-        cr.new_path();
-        if back {
-            // The tab rises at the top left and slopes down into the top edge.
-            let (tab, top) = (8.5, 16.5);
-            cr.arc(l + 6.0, tab + 6.0, 6.0, PI, 1.5 * PI);
-            cr.line_to(34.0, tab);
-            cr.curve_to(40.0, tab, 40.0, top, 47.0, top);
-            cr.arc(r - 10.0, top + 10.0, 10.0, 1.5 * PI, 2.0 * PI);
-        } else {
-            cr.arc(l + 10.0, 10.5, 10.0, PI, 1.5 * PI);
-            cr.arc(r - 10.0, 10.5, 10.0, 1.5 * PI, 2.0 * PI);
-        }
-        cr.arc(r - 11.0, b - 11.0, 11.0, 0.0, 0.5 * PI);
-        cr.arc(l + 11.0, b - 11.0, 11.0, 0.5 * PI, PI);
-        cr.close_path();
-        let (fill, edge) = match (dark, back) {
-            (true, true) => ((1.0, 1.0, 1.0, 0.12), (1.0, 1.0, 1.0, 0.24)),
-            (true, false) => ((1.0, 1.0, 1.0, 0.08), (1.0, 1.0, 1.0, 0.34)),
-            (false, true) => ((0.23, 0.51, 0.96, 0.16), (0.23, 0.51, 0.96, 0.3)),
-            (false, false) => ((1.0, 1.0, 1.0, 0.45), (0.23, 0.51, 0.96, 0.32)),
-        };
-        cr.set_source_rgba(fill.0, fill.1, fill.2, fill.3);
-        let _ = cr.fill_preserve();
-        if !back {
-            // Light along the top of the glass.
-            let shine = gtk::cairo::LinearGradient::new(0.0, 0.0, 0.0, h * 0.6);
-            shine.add_color_stop_rgba(0.0, 1.0, 1.0, 1.0, if dark { 0.14 } else { 0.35 });
-            shine.add_color_stop_rgba(1.0, 1.0, 1.0, 1.0, 0.0);
-            let _ = cr.set_source(&shine);
-            let _ = cr.fill_preserve();
-        }
-        cr.set_line_width(1.0);
-        cr.set_source_rgba(edge.0, edge.1, edge.2, edge.3);
-        let _ = cr.stroke();
-    });
-    // The theme can change while it is on screen.
-    let weak = area.downgrade();
-    let style = adw::StyleManager::default();
-    let handler = style.connect_dark_notify(move |_| {
-        if let Some(a) = weak.upgrade() {
-            a.queue_draw();
-        }
-    });
-    let handler = RefCell::new(Some(handler));
-    area.connect_destroy(move |_| {
-        if let Some(id) = handler.borrow_mut().take() {
-            style.disconnect(id);
-        }
-    });
-    area
-}
-
-/// What a folder on the grid does besides opening: it drags to another place among the folders,
-/// takes tiles dropped on it, opens when one is held over it, and has a right-click menu to open,
-/// rename or remove it.
-#[allow(clippy::too_many_arguments)]
-pub fn folder_actions(
-    shelf: &Shared,
-    child: &gtk::FlowBoxChild,
-    name: &str,
-    picks: &Rc<Picks>,
-    sync_picks: &Rc<dyn Fn()>,
-    open_folder: &Open,
-    spring_to: &Open,
-    landing: &Rc<Landing>,
-) {
-    let tile = child.child().and_then(|lift| lift.first_child());
-    let drag = gtk::DragSource::new();
-    drag.set_actions(gdk::DragAction::MOVE);
-    let grabbed = Rc::new(Cell::new((0.0, 0.0)));
-    drag.connect_prepare({
-        let (grabbed, name) = (grabbed.clone(), name.to_string());
-        move |_, x, y| {
-            grabbed.set((x, y));
-            Some(gdk::ContentProvider::for_value(&FolderDrag(name.clone()).to_value()))
-        }
-    });
-    drag.connect_drag_begin({
-        let (child, tile) = (child.downgrade(), tile.clone());
-        move |src, _| {
-            let (Some(child), Some(tile)) = (child.upgrade(), tile.as_ref()) else { return };
-            let (x, y) = grabbed.get();
-            src.set_icon(Some(&gtk::WidgetPaintable::new(Some(tile)).current_image()), x as i32, y as i32);
-            child.add_css_class("vn-dragging");
-        }
-    });
-    drag.connect_drag_end({
-        let child = child.downgrade();
-        move |_, _, _| {
-            if let Some(c) = child.upgrade() {
-                c.remove_css_class("vn-dragging");
-            }
-        }
-    });
-    child.add_controller(drag);
-
-    // A tile held over it for a moment opens the folder, to be dropped at a place in it. While
-    // it is held there the folder lifts and opens, and its pictures rise.
-    let drop = gtk::DropTarget::new(ItemDrag::static_type(), gdk::DragAction::MOVE);
-    let spring = Spring::default();
-    let weak = child.downgrade();
-    child.connect_unmap({
-        let spring = spring.clone();
-        move |_| spring.cancel()
-    });
-    drop.connect_enter({
-        let (weak, spring, spring_to, name) = (weak.clone(), spring.clone(), spring_to.clone(), name.to_string());
-        move |_, _, _| {
-            if let Some(c) = weak.upgrade() {
-                c.add_css_class("vn-drop-into");
-            }
-            let (weak, spring_to, name) = (weak.clone(), spring_to.clone(), name.clone());
-            spring.arm(move || {
-                let Some(c) = weak.upgrade().filter(|c| c.is_mapped()) else { return };
-                c.remove_css_class("vn-drop-into");
-                spring_to(Some(name));
-            });
-            gdk::DragAction::MOVE
-        }
-    });
-    drop.connect_leave({
-        let (weak, spring) = (weak.clone(), spring.clone());
-        move |_| {
-            spring.cancel();
-            if let Some(c) = weak.upgrade() {
-                c.remove_css_class("vn-drop-into");
-            }
-        }
-    });
-    drop.connect_drop({
-        let (shelf, picks, sync_picks, name, landing) =
-            (shelf.clone(), picks.clone(), sync_picks.clone(), name.to_string(), landing.clone());
-        move |_, value, _, _| {
-            spring.cancel();
-            if let Some(c) = weak.upgrade() {
-                c.remove_css_class("vn-drop-into");
-            }
-            let Ok(ItemDrag(id)) = value.get::<ItemDrag>() else { return false };
-            let ids = group_of(&shelf, &picks, &id);
-            picks.clear();
-            sync_picks();
-            *landing.folder.borrow_mut() = Some(name.clone());
-            // After the drop is done: moving builds the grid again, this folder too.
-            let (shelf, name) = (shelf.clone(), name.clone());
-            glib::idle_add_local_once(move || shelf.move_to_folder(&ids, Some(&name)));
-            true
-        }
-    });
-    child.add_controller(drop);
-
-    let (shelf, name, open_folder, weak) = (shelf.clone(), name.to_string(), open_folder.clone(), child.downgrade());
-    popup::context(child, move |x, y| {
-        let Some(child) = weak.upgrade() else { return };
-        let (s1, s2, n0, n1, n2, open_folder, parent) = (
-            shelf.clone(),
-            shelf.clone(),
-            name.clone(),
-            name.clone(),
-            name.clone(),
-            open_folder.clone(),
-            child.downgrade(),
-        );
-        popup::show_list(
-            &child,
-            x,
-            y,
-            vec![
-                popup::Item::new("folder-open-symbolic", t("Open"), move || open_folder(Some(n0.clone()))),
-                popup::Item::new("document-edit-symbolic", t("Rename"), move || {
-                    let Some(parent) = parent.upgrade() else { return };
-                    let (shelf, old) = (s1.clone(), n1.clone());
-                    ask_folder_name(&parent, t("Rename folder"), &n1, t("Rename"), move |new| {
-                        if new != old && shelf.folders().contains(&new) {
-                            shelf.note(fill(t("There is a folder called “{}” already"), &[&new]));
-                            return;
-                        }
-                        shelf.rename_folder(&old, &new);
-                    });
-                }),
-                popup::Item::new("user-trash-symbolic", t("Delete folder"), move || s2.remove_folder(&n2)).danger(),
-            ],
-        );
-    });
-}
-
-/// Asks for the name of a folder. `done` gets it trimmed, and only when it is not empty.
-pub fn ask_folder_name(
-    parent: &impl IsA<gtk::Widget>,
-    heading: &str,
-    current: &str,
-    ok: &str,
-    done: impl Fn(String) + 'static,
-) {
-    let entry = gtk::Entry::builder().text(current).activates_default(true).build();
-    entry.set_placeholder_text(Some(t("Folder name")));
-    let dialog = adw::AlertDialog::builder()
-        .heading(heading)
-        .extra_child(&entry)
-        .default_response("ok")
-        .close_response("cancel")
-        .build();
-    dialog.add_responses(&[("cancel", t("Cancel")), ("ok", ok)]);
-    dialog.set_response_appearance("ok", adw::ResponseAppearance::Suggested);
-    dialog.set_response_enabled("ok", !current.trim().is_empty());
-    entry.connect_changed({
-        let dialog = dialog.downgrade();
-        move |e| {
-            if let Some(d) = dialog.upgrade() {
-                d.set_response_enabled("ok", !e.text().trim().is_empty());
-            }
-        }
-    });
-    dialog.connect_response(Some("ok"), {
-        let entry = entry.clone();
-        move |_, _| {
-            let name = entry.text().trim().to_string();
-            if !name.is_empty() {
-                done(name);
-            }
-        }
-    });
-    dialog.present(Some(parent));
-    entry.grab_focus();
-}
-
-/// Asks for a name over `parent`, then makes the folder.
-pub fn new_folder_item(shelf: &Shared, parent: &gtk::Widget) -> popup::Item {
-    let (shelf, parent) = (shelf.clone(), parent.downgrade());
-    popup::Item::new("folder-new-symbolic", t("New folder"), move || {
-        let Some(parent) = parent.upgrade() else { return };
-        let shelf = shelf.clone();
-        ask_folder_name(&parent, t("New folder"), "", t("Create"), move |name| {
-            shelf.add_folder(&name);
-        });
-    })
-}
-
-/// The menu of the Move to folder button for picked tiles: each folder, none, or a new one.
-pub fn move_to_menu(
-    button: &gtk::MenuButton,
-    shelf: &Shared,
-    picks: &Rc<Picks>,
-    sync_picks: &Rc<dyn Fn()>,
-    landing: &Rc<Landing>,
-) {
-    let (shelf, picks, sync_picks, landing) = (shelf.clone(), picks.clone(), sync_picks.clone(), landing.clone());
-    button.set_create_popup_func(move |b| {
-        let folders = shelf.folders();
-        let put = |folder: Option<String>| {
-            let (shelf, picks, sync_picks, landing) =
-                (shelf.clone(), picks.clone(), sync_picks.clone(), landing.clone());
-            move || {
-                let ids = picks.in_order(&shelf);
-                picks.clear();
-                sync_picks();
-                *landing.folder.borrow_mut() = folder.clone();
-                shelf.move_to_folder(&ids, folder.as_deref());
-            }
-        };
-        let mut items: Vec<popup::Item> =
-            folders.iter().map(|f| popup::Item::new("folder-symbolic", f.clone(), put(Some(f.clone())))).collect();
-        if !folders.is_empty() {
-            items.push(popup::Item::new("edit-clear-symbolic", t("No folder"), put(None)));
-        }
-        let (shelf, picks, sync_picks, landing, parent) =
-            (shelf.clone(), picks.clone(), sync_picks.clone(), landing.clone(), b.downgrade());
-        items.push(popup::Item::new("list-add-symbolic", t("New folder"), move || {
-            let Some(parent) = parent.upgrade() else { return };
-            let (shelf, picks, sync_picks, landing) =
-                (shelf.clone(), picks.clone(), sync_picks.clone(), landing.clone());
-            ask_folder_name(&parent, t("New folder"), "", t("Create"), move |name| {
-                let name = shelf.add_folder(&name);
-                let ids = picks.in_order(&shelf);
-                picks.clear();
-                sync_picks();
-                *landing.folder.borrow_mut() = Some(name.clone());
-                shelf.move_to_folder(&ids, Some(&name));
-            });
-        }));
-        b.set_popover(Some(&popup::list(items)));
-    });
-}
-
-/// The bar for picked tiles, at the bottom of the page: a cross that puts them down, how many,
-/// then the buttons. The page shows it as a bottom bar of its toolbar view, across the whole page,
-/// and reveals it while tiles are picked. In a narrow window the buttons wrap onto another line,
-/// so it never makes the window wider.
-pub fn picks_bar(done: &gtk::Button, count: &gtk::Label, buttons: &[&gtk::Widget]) -> gtk::Box {
-    done.set_icon_name("window-close-symbolic");
-    done.add_css_class("flat");
-    done.add_css_class("circular");
-    done.set_valign(gtk::Align::Center);
-    done.set_tooltip_text(Some(t("Stop selecting (Esc)")));
-    let wrap = adw::WrapBox::builder().child_spacing(8).line_spacing(6).align(1.0).hexpand(true).build();
-    for b in buttons {
-        wrap.append(*b);
-    }
-    count.set_valign(gtk::Align::Center);
-    let bar = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-    bar.add_css_class("vn-picks-bar");
-    bar.append(done);
-    bar.append(count);
-    bar.append(&wrap);
-    bar
-}
-
-/// Over the grid while a folder is open: the way back up, and the name of the folder.
-pub struct PathBar {
-    pub widget: gtk::Box,
-    pub up: gtk::Button,
-    pub here: gtk::Label,
-}
-
-/// `all` names the top, like "All sounds", and `tip` says how to get there.
-pub fn path_bar(all: &str, tip: &str) -> PathBar {
-    let up = gtk::Button::new();
-    up.set_child(Some(&adw::ButtonContent::builder().icon_name("go-previous-symbolic").label(all).build()));
-    up.add_css_class("flat");
-    up.add_css_class("vn-up");
-    up.set_tooltip_text(Some(tip));
-    let here = label("", &["vn-folder-title"]);
-    here.set_ellipsize(gtk::pango::EllipsizeMode::End);
-    let widget = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    widget.append(&up);
-    widget.append(&label("›", &["dim-label"]));
-    widget.append(&gtk::Image::from_icon_name("folder-symbolic"));
-    widget.append(&here);
-    widget.set_margin_start(16);
-    widget.set_margin_end(20);
-    widget.set_margin_top(10);
-    widget.set_visible(false);
-    PathBar { widget, up, here }
-}
-
-/// A tile dropped on the way back up leaves its folder, and one held over it goes up along, to be
-/// dropped elsewhere.
-pub fn up_takes_drops(
-    up: &gtk::Button,
-    shelf: &Shared,
-    picks: &Rc<Picks>,
-    sync_picks: &Rc<dyn Fn()>,
-    spring_to: &Open,
-) {
-    let out = gtk::DropTarget::new(ItemDrag::static_type(), gdk::DragAction::MOVE);
-    let spring = Spring::default();
-    up.connect_unmap({
-        let spring = spring.clone();
-        move |_| spring.cancel()
-    });
-    out.connect_enter({
-        let (spring, spring_to, up) = (spring.clone(), spring_to.clone(), up.downgrade());
-        move |_, _, _| {
-            if let Some(up) = up.upgrade() {
-                up.add_css_class("vn-drop-into");
-            }
-            let (spring_to, up) = (spring_to.clone(), up.clone());
-            spring.arm(move || {
-                let Some(up) = up.upgrade().filter(|u| u.is_mapped()) else { return };
-                up.remove_css_class("vn-drop-into");
-                spring_to(None);
-            });
-            gdk::DragAction::MOVE
-        }
-    });
-    out.connect_leave({
-        let (spring, up) = (spring.clone(), up.downgrade());
-        move |_| {
-            spring.cancel();
-            if let Some(up) = up.upgrade() {
-                up.remove_css_class("vn-drop-into");
-            }
-        }
-    });
-    out.connect_drop({
-        let (shelf, picks, sync_picks, up) = (shelf.clone(), picks.clone(), sync_picks.clone(), up.downgrade());
-        move |_, value, _, _| {
-            spring.cancel();
-            if let Some(up) = up.upgrade() {
-                up.remove_css_class("vn-drop-into");
-            }
-            let Ok(ItemDrag(id)) = value.get::<ItemDrag>() else { return false };
-            let ids = group_of(&shelf, &picks, &id);
-            picks.clear();
-            sync_picks();
-            let shelf = shelf.clone();
-            glib::idle_add_local_once(move || shelf.move_to_folder(&ids, None));
-            true
-        }
-    });
-    up.add_controller(out);
-}
-
-/// Ctrl+click picks a tile, Shift+click all tiles from the last pick to this one, like in a file
-/// manager.
-pub fn pick_clicks(grid: &gtk::FlowBox, item_of: &ItemOf, picks: &Rc<Picks>, sync_picks: &Rc<dyn Fn()>) {
-    let click = gtk::GestureClick::new();
-    click.set_propagation_phase(gtk::PropagationPhase::Capture);
-    click.connect_pressed({
-        let (grid, item_of, picks, sync_picks) = (grid.downgrade(), item_of.clone(), picks.clone(), sync_picks.clone());
-        move |g, _, x, y| {
-            let mods = g.current_event_state();
-            let (ctrl, shift) =
-                (mods.contains(gdk::ModifierType::CONTROL_MASK), mods.contains(gdk::ModifierType::SHIFT_MASK));
-            let Some(grid) = grid.upgrade() else { return };
-            let Some(child) = (ctrl || shift).then(|| grid.child_at_pos(x as i32, y as i32)).flatten() else { return };
-            let Some(id) = item_of(child.upcast_ref()) else { return };
-            g.set_state(gtk::EventSequenceState::Claimed);
-            let anchor = picks.anchor.borrow().clone();
-            let shown = shown_items(&grid, &item_of);
-            match anchor.filter(|a| shift && shown.iter().any(|i| i == a)) {
-                Some(anchor) => {
-                    let (mut on, mut row) = (false, Vec::new());
-                    for i in shown {
-                        let edge = i == anchor || i == id;
-                        if edge || on {
-                            row.push(i.clone());
-                        }
-                        if edge && anchor != id {
-                            on = !on;
-                        }
+/// Makes a tile draggable: to a new place, into a folder, or out of one. Picked tiles go along.
+pub fn draggable(tile: El, shelf: Shelf, what: Tile, icon: String) -> El {
+    tile.data(what.clone()).on_drag(move |s: &mut Ui, d: &mut Drag, tx: &mut Tx| {
+        let [wx, wy] = d.window_point();
+        match d.phase {
+            Phase::Down => {}
+            Phase::Move => {
+                if shelf.board_ref(s).drag.is_none() {
+                    if d.dx.abs() + d.dy.abs() < 6.0 {
+                        return;
                     }
-                    picks.ids.borrow_mut().extend(row);
+                    let (ids, folder) = match &what {
+                        Tile::Item(id) => {
+                            let b = shelf.board_ref(s);
+                            let ids = if b.picked(id) { b.in_order(&s.st, shelf) } else { vec![id.clone()] };
+                            (ids, None)
+                        }
+                        Tile::Folder(name) => (Vec::new(), Some(name.clone())),
+                        Tile::Up => return,
+                    };
+                    shelf.board(s).drag =
+                        Some(Dragging { ids, folder, icon: icon.clone(), x: wx, y: wy, target: None });
                 }
-                None => picks.toggle(&id),
+                tx.instant();
+                if let Some(dr) = &mut shelf.board(s).drag {
+                    dr.x = wx;
+                    dr.y = wy;
+                }
+                aim(shelf, tx, wx, wy);
             }
-            sync_picks();
+            Phase::Up => {
+                let Some(dr) = shelf.board(s).drag.take() else { return };
+                if d.cancelled() {
+                    return;
+                }
+                land(s, shelf, dr);
+            }
+        }
+    })
+}
+
+/// Finds the tile under the pointer and where the drag would land on it.
+fn aim(shelf: Shelf, tx: &mut Tx, x: f32, y: f32) {
+    tx.element_at(x, y, move |s: &mut Ui, picked: Option<rune::Picked>, _tx: &mut Tx| {
+        let target = picked.and_then(|p| {
+            let tile = p.data::<Tile>()?.clone();
+            let [rx, _, rw, _] = p.rect();
+            let after = x > rx + rw / 2.0;
+            let dr = shelf.board_ref(s).drag.as_ref()?;
+            Some(match (tile, dr.folder.is_some()) {
+                (Tile::Up, false) => Target::Up,
+                (Tile::Folder(f), false) => Target::Into(f),
+                (Tile::Item(id), false) if !dr.ids.contains(&id) => Target::Next(id, after),
+                (Tile::Folder(f), true) if Some(&f) != dr.folder.as_ref() => Target::NextFolder(f, after),
+                _ => return None,
+            })
+        });
+        let Some(dr) = &mut shelf.board(s).drag else { return };
+        let old = std::mem::replace(&mut dr.target, target.clone());
+        // The folder under the drag rises, and goes back when the drag moves on.
+        if let Some(Target::Into(f)) = &old
+            && target.as_ref() != old.as_ref()
+        {
+            s.lifts.set(&format!("folder-{f}"), 1.0);
+        }
+        if let Some(Target::Into(f)) = &target {
+            s.lifts.set(&format!("folder-{f}"), 1.07);
         }
     });
-    grid.add_controller(click);
 }
 
-/// A page with folders, and how it goes up out of one. False when it shows none.
-type Up = (glib::WeakRef<gtk::Widget>, Rc<dyn Fn() -> bool>);
-
-thread_local! {
-    /// How each page with folders goes up out of one, for the back button of the mouse.
-    static UP: RefCell<Vec<Up>> = RefCell::default();
-}
-
-/// The back button of the mouse goes up out of a folder first, like in a file manager, and only
-/// then back to the page before. The window asks [`up_on`] before it goes back a page.
-pub fn mouse_back(page: &impl IsA<gtk::Widget>, shown: &Rc<RefCell<Option<String>>>, open_folder: &Open) {
-    let (shown, open_folder) = (shown.clone(), open_folder.clone());
-    let up: Rc<dyn Fn() -> bool> = Rc::new(move || {
-        if shown.borrow().is_none() {
-            return false;
+/// The drop: the tiles move, and say so when it is not plain to see.
+fn land(s: &mut Ui, shelf: Shelf, dr: Dragging) {
+    let st = s.st.clone();
+    match dr.target {
+        Some(Target::Into(folder)) => {
+            shelf.move_to_folder(&st, &dr.ids, Some(&folder));
+            shelf.board(s).picks.clear();
+            s.lifts.gulp(&format!("folder-{folder}"));
         }
-        open_folder(None);
-        true
-    });
-    UP.with(|u| u.borrow_mut().push((page.as_ref().downgrade(), up)));
+        Some(Target::Up) => {
+            shelf.move_to_folder(&st, &dr.ids, None);
+            shelf.board(s).picks.clear();
+        }
+        Some(Target::Next(target, after)) => {
+            // Into the folder the target is in, then next to it.
+            let folder = shelf.folder_of(&st, &target);
+            let moving: Vec<String> = dr.ids.iter().filter(|i| shelf.folder_of(&st, i) != folder).cloned().collect();
+            if !moving.is_empty() {
+                shelf.move_to_folder(&st, &moving, folder.as_deref());
+            }
+            let by_name = match shelf {
+                Shelf::Voices => st.config.borrow().voices_by_name,
+                Shelf::Sounds => st.config.borrow().sounds_by_name,
+            };
+            if by_name {
+                s.toast(t("Sorted by name. Pick Your own order to move them."));
+            } else {
+                shelf.move_items(&st, &dr.ids, &target, after);
+            }
+        }
+        Some(Target::NextFolder(target, after)) => {
+            if let Some(f) = dr.folder {
+                shelf.move_folder(&st, &f, &target, after);
+            }
+        }
+        None => {}
+    }
 }
 
-/// Goes up out of the folder that `page` shows, or a page in it. False when it shows none.
-pub fn up_on(page: &gtk::Widget) -> bool {
-    let up = UP.with(|u| {
-        u.borrow()
-            .iter()
-            .find(|(w, _)| w.upgrade().is_some_and(|w| &w == page || w.is_ancestor(page)))
-            .map(|(_, up)| up.clone())
+/// The picture under the pointer while dragging, with how many go.
+pub fn drag_ghost(s: &Ui, p: &Pal, dr: &Dragging) -> El {
+    let n = dr.ids.len();
+    let mut ghost = el()
+        .key("vn-ghost")
+        .absolute(dr.x - 36.0, dr.y - 36.0)
+        .size(72.0, 72.0)
+        .inert()
+        .a11y_hidden()
+        .scale(1.1)
+        .opacity(0.92)
+        .child(s.pics.view(if dr.folder.is_some() { "file-folder" } else { &dr.icon }, 72.0));
+    if n > 1 {
+        ghost = ghost.child(
+            el().absolute(50.0, -4.0)
+                .h(24.0)
+                .min_w(24.0)
+                .px(6.0)
+                .radius(12.0)
+                .center()
+                .fill(p.accent)
+                .child(text(n.to_string()).font(ty::KEY).color(Color::WHITE)),
+        );
+    }
+    ghost
+}
+
+/// The mark of where a drag lands, on a tile.
+pub fn landing(p: &Pal, target: Option<&Target>, tile: &Tile) -> Option<El> {
+    let (side, into) = match (target?, tile) {
+        (Target::Next(id, after), Tile::Item(t)) if id == t => (Some(*after), false),
+        (Target::NextFolder(f, after), Tile::Folder(t)) if f == t => (Some(*after), false),
+        (Target::Into(f), Tile::Folder(t)) if f == t => (None, true),
+        (Target::Up, Tile::Up) => (None, true),
+        _ => return None,
+    };
+    Some(if into {
+        el().absolute(0.0, 0.0).w_full().h_full().radius(18.0).border(3.0, p.accent).fill(p.accent.alpha(0.12)).inert()
+    } else {
+        let bar = el().w(4.0).h_full().radius(2.0).fill(p.accent).box_shadow(rune::Shadow {
+            blur: 10.0,
+            color: p.glow.alpha(0.8),
+            ..Default::default()
+        });
+        let pin = if side == Some(true) {
+            (None, Some(0.0), Some(-11.0), Some(0.0))
+        } else {
+            (Some(-11.0), Some(0.0), None, Some(0.0))
+        };
+        el().pin(pin.0, pin.1, pin.2, pin.3).w(4.0).inert().child(bar)
+    })
+}
+
+/// A folder tile: a glass folder with the pictures of the first three things in it.
+pub fn folder_tile(
+    s: &Ui,
+    p: &Pal,
+    shelf: Shelf,
+    name: &str,
+    inside: &[String],
+    size: (f32, f32),
+    icons_of: &[String],
+) -> El {
+    let board = shelf.board_ref(s);
+    let target = board.drag.as_ref().and_then(|d| d.target.as_ref());
+    let tile = Tile::Folder(name.to_string());
+    let key = format!("folder-{name}");
+    let open = if matches!(target, Some(Target::Into(f)) if f == name) {
+        Open::Wide
+    } else if board.drag.is_none() && board.hover.as_deref() == Some(name) {
+        Open::Peek
+    } else {
+        Open::Shut
+    };
+    let art = folder_art(s, p, &key, icons_of, open);
+    let name_owned = name.to_string();
+    let mut card = widgets::glass(p, 18.0)
+        .key(key.clone())
+        .role("button")
+        .label(name.to_string())
+        .focusable(true)
+        .size(size.0, size.1)
+        .gap(6.0)
+        .center()
+        .hover_fill(p.card_hover)
+        .press_scale(0.96)
+        .motion(motion::POP)
+        .child(art)
+        .child(text(name.to_string()).font(ty::LABEL).color(p.text).truncate().max_w(128.0))
+        .child(text(shelf.count_text(inside.len())).font(ty::SMALL).color(p.dim))
+        .on_press(move |s: &mut Ui| shelf.board(s).open(Some(name_owned.clone())))
+        .transition(motion::card())
+        .transition_motion(motion::POP, motion::SNAP_EXIT);
+    if let Some(mark) = landing(p, target, &tile) {
+        card = card.child(mark);
+    }
+    let n = name.to_string();
+    card = card.on_secondary_press(move |s: &mut Ui, press: rune::PointerPress, _tx: &mut Tx| {
+        folder_menu(s, shelf, &n, At::Point(press.x, press.y));
     });
-    up.is_some_and(|up| up())
+    let n = name.to_string();
+    let card = widgets::lift_with(&s.lifts, &key, card, move |s: &mut Ui, on: bool| {
+        let b = shelf.board(s);
+        let was = b.hover.clone();
+        if on {
+            b.hover = Some(n.clone());
+        } else if b.hover.as_deref() == Some(&n) {
+            b.hover = None;
+        }
+        b.hover != was
+    });
+    draggable(card, shelf, tile, "file-folder".into())
+}
+
+/// How far a folder's front is open: shut, a little under the pointer, wide with a tile over it.
+#[derive(Clone, Copy, PartialEq)]
+enum Open {
+    Shut,
+    Peek,
+    Wide,
+}
+
+/// The back of a folder in a 100 × 84 box, as one shape with its tab: the tab rises at the top
+/// left and slopes down into the top edge.
+const FOLDER_BACK: &str = "M0.5 14.5A6 6 0 0 1 6.5 8.5H34C40 8.5 40 16.5 47 16.5H89.5A10 10 0 0 1 99.5 26.5V72.5\
+    A11 11 0 0 1 88.5 83.5H11.5A11 11 0 0 1 0.5 72.5Z";
+
+/// A glass folder: the back with its tab, the pictures of the first three things in it, then
+/// the frosted glass front. Open, the front tips forward and the pictures jump up and fan out.
+fn folder_art(s: &Ui, p: &Pal, key: &str, icons: &[String], open: Open) -> El {
+    let (back, back_edge, front, front_edge, shine) = if p.dark {
+        (
+            Color::WHITE.alpha(0.06),
+            Color::WHITE.alpha(0.16),
+            Color::WHITE.alpha(0.06),
+            Color::WHITE.alpha(0.22),
+            Color::WHITE.alpha(0.1),
+        )
+    } else {
+        (
+            p.accent.alpha(0.14),
+            p.accent.alpha(0.3),
+            Color::WHITE.alpha(0.5),
+            p.accent.alpha(0.3),
+            Color::WHITE.alpha(0.4),
+        )
+    };
+    let mut art = el().size(100.0, 84.0).inert().a11y_hidden().child(
+        el().absolute(0.0, 0.0).size(100.0, 84.0).shape(Shape::new().fill_svg(FOLDER_BACK, back).stroke_svg(
+            FOLDER_BACK,
+            1.0,
+            LineCap::Round,
+            back_edge,
+        )),
+    );
+    // One picture sits deep in the folder, more of them fan out. Side -1 is left, 1 right.
+    let spots: &[(f32, f32, f32)] = match icons.len() {
+        0 => &[],
+        1 => &[(32.0, 24.0, 0.0)],
+        2 => &[(18.0, 18.0, -1.0), (46.0, 18.0, 1.0)],
+        _ => &[(6.0, 20.0, -1.0), (32.0, 12.0, 0.0), (58.0, 20.0, 1.0)],
+    };
+    for (i, (pic, &(x, y, side))) in icons.iter().zip(spots).enumerate() {
+        let mid = side == 0.0;
+        let (up, turn, grow) = match open {
+            Open::Shut => (0.0, 14.0, 1.0),
+            Open::Peek => (if mid { -4.0 } else { -3.0 }, 17.0, 1.0),
+            Open::Wide => (if mid { -12.0 } else { -9.0 }, 24.0, if mid { 1.08 } else { 1.0 }),
+        };
+        art = art.child(
+            el().key(format!("peek-{i}"))
+                .absolute(x, y)
+                .offset(0.0, up)
+                .offset_motion(motion::PEEK)
+                .rotate((turn * side).to_radians())
+                .rotate_motion(motion::PEEK)
+                .scale(grow)
+                .scale_motion(motion::PEEK)
+                .child(s.pics.view(pic, 36.0)),
+        );
+    }
+    // The front tips forward on its bottom edge: its top comes down and grows wider.
+    let rest = [0.0, 38.0, 100.0, 46.0];
+    let flap = s.lifts.rect(&format!("{key}/front"), rest);
+    flap.set(match open {
+        Open::Shut => rest,
+        Open::Peek => [-1.0, 41.0, 102.0, 43.0],
+        Open::Wide => [-4.0, 50.0, 108.0, 34.0],
+    });
+    art.child(
+        el().key("front")
+            .absolute(0.0, 38.0)
+            .size(100.0, 46.0)
+            .radius(10.5)
+            .backdrop_blur(4.0)
+            .fill(front)
+            .linear_gradient(std::f32::consts::PI, [(0.0, shine), (0.6, Color::TRANSPARENT)])
+            .border(1.0, front_edge)
+            .live_rect(flap.smooth(motion::PEEK)),
+    )
+}
+
+/// The menu of a folder: open, rename, delete.
+pub fn folder_menu(s: &mut Ui, shelf: Shelf, name: &str, at: At) {
+    let (n1, n2, n3) = (name.to_string(), name.to_string(), name.to_string());
+    let items = vec![
+        Item::new("folder-open", t("Open"), move |s, _| shelf.board(s).open(Some(n1.clone()))),
+        Item::new("pencil", t("Rename"), move |s, _| {
+            s.open_dialog(super::dialogs::Dialog::FolderName(super::dialogs::FolderName::rename(shelf, &n2)))
+        }),
+        Item::Separator,
+        Item::new("trash-2", t("Delete folder"), move |s, _| {
+            let st = s.st.clone();
+            shelf.remove_folder(&st, &n3);
+        })
+        .danger(),
+    ];
+    widgets::open_menu(s, at, items);
+}
+
+/// "New folder", for the menus of free space.
+pub fn new_folder_item(shelf: Shelf) -> Item {
+    Item::new("folder-plus", t("New folder"), move |s, _| {
+        s.open_dialog(super::dialogs::Dialog::FolderName(super::dialogs::FolderName::new_folder(shelf)))
+    })
+}
+
+/// "Move to folder": a menu of the folders, and No folder.
+pub fn move_to_menu(s: &mut Ui, shelf: Shelf, at: At) {
+    let st = s.st.clone();
+    let mut items = vec![Item::new("folder", t("No folder"), move |s, _| {
+        let ids = shelf.board_ref(s).in_order(&s.st, shelf);
+        let st = s.st.clone();
+        shelf.move_to_folder(&st, &ids, None);
+        shelf.board(s).picks.clear();
+    })];
+    for f in shelf.folders(&st) {
+        items.push(Item::new("folder", f.clone(), move |s, _| {
+            let ids = shelf.board_ref(s).in_order(&s.st, shelf);
+            let st = s.st.clone();
+            shelf.move_to_folder(&st, &ids, Some(&f));
+            shelf.board(s).picks.clear();
+        }));
+    }
+    items.push(Item::Separator);
+    items.push(new_folder_item(shelf));
+    widgets::open_menu(s, at, items);
+}
+
+/// The way back up out of a folder, over the grid. Drop tiles on it to take them out.
+pub fn path_bar(s: &Ui, p: &Pal, shelf: Shelf, all: &str, tip: &str) -> Option<El> {
+    let b = shelf.board_ref(s);
+    let folder = b.folder.clone()?;
+    let target = b.drag.as_ref().and_then(|d| d.target.as_ref());
+    let mut up = widgets::button(p, format!("{shelf:?}-up"), Some("chevron-left"), all, Kind::Normal)
+        .help(tip.to_string())
+        .data(Tile::Up)
+        .on_press(move |s: &mut Ui| shelf.board(s).open(None));
+    if let Some(mark) = landing(p, target, &Tile::Up) {
+        up = up.child(mark);
+    }
+    Some(
+        row()
+            .key(format!("{shelf:?}-path"))
+            .px(20.0)
+            .pb(6.0)
+            .gap(10.0)
+            .center_y()
+            .child(up)
+            .child(icons::line("chevron-right", 14.0, p.faint))
+            .child(icons::line("folder", 16.0, p.dim))
+            .child(text(folder).font(ty::HEADING).color(p.text))
+            .transition(Transition::opacity()),
+    )
+}
+
+/// The bar for picked tiles, under the grid.
+pub fn picks_bar(p: &Pal, shelf: Shelf, count: usize, buttons: Vec<El>) -> El {
+    let mut r = row()
+        .key(format!("{shelf:?}-picks"))
+        .mx(20.0)
+        .mb(12.0)
+        .h(56.0)
+        .px(12.0)
+        .gap(8.0)
+        .center_y()
+        .radius(16.0)
+        .fill(p.popover)
+        .border(1.0, p.accent.alpha(0.4))
+        .shadow(8.0, 28.0, p.shadow)
+        .child(
+            el().key("picks-done")
+                .role("button")
+                .label(t("Stop selecting (Esc)").to_string())
+                .help(t("Stop selecting (Esc)").to_string())
+                .size(34.0, 34.0)
+                .radius(17.0)
+                .center()
+                .hover_fill(p.card_hover)
+                .child(icons::line("x", 16.0, p.dim).a11y_hidden())
+                .on_press(move |s: &mut Ui| shelf.board(s).picks.clear()),
+        )
+        .child(text(fill(t("{} selected"), &[&count.to_string()])).font(ty::HEADING).color(p.text))
+        .child(el().grow(1.0));
+    for b in buttons {
+        r = r.child(b);
+    }
+    r.transition(Transition::offset(0.0, 40.0).combined(Transition::opacity()))
+        .transition_motion(motion::POP, motion::SNAP_EXIT)
+}
+
+/// The check on a picked tile.
+pub fn check_mark(p: &Pal) -> El {
+    el().absolute(8.0, 8.0)
+        .size(24.0, 24.0)
+        .radius(12.0)
+        .center()
+        .fill(p.accent)
+        .child(icons::line("check", 14.0, Color::WHITE))
+        .inert()
+        .transition(Transition::scale(0.5).allow_small_scale())
+        .transition_motion(motion::MORPH, motion::SNAP_EXIT)
+        .a11y_hidden()
+}
+
+/// What an empty grid says.
+pub fn empty(p: &Pal, s: &Ui, picture: &str, title: &str, text_: &str) -> El {
+    col()
+        .w_full()
+        .py(60.0)
+        .gap(10.0)
+        .items_center()
+        .child(s.pics.view(picture, 96.0))
+        .child(text(title.to_string()).font(ty::TITLE).color(p.text))
+        .child(text(text_.to_string()).font(ty::BODY).color(p.dim).wrap().max_w(420.0))
+        .transition(Transition::offset(0.0, 14.0).combined(Transition::opacity()))
+        .transition_motion(motion::GLIDE, motion::SNAP_EXIT)
 }

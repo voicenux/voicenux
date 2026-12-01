@@ -1,6 +1,5 @@
 //! Tray icon (StatusNotifierItem), so Voicenux can run without a window.
 
-use gtk::prelude::*;
 use ksni::blocking::TrayMethods;
 use ksni::menu::{CheckmarkItem, StandardItem, SubMenu};
 use ksni::{Icon, MenuItem, ToolTip};
@@ -168,17 +167,16 @@ impl ksni::Tray for Tray {
 
 /// The logo as ARGB32, the way StatusNotifierItem wants it.
 fn logo_pixmap() -> Vec<Icon> {
-    let tex = gtk::gdk::Texture::from_resource(&format!("{}/logo.svg", crate::ui::RESOURCE));
-    let mut d = gtk::gdk::TextureDownloader::new(&tex);
-    d.set_format(gtk::gdk::MemoryFormat::R8g8b8a8);
-    let (bytes, stride) = d.download_bytes();
-    let (w, h) = (tex.width() as usize, tex.height() as usize);
-    let mut data = Vec::with_capacity(w * h * 4);
-    for y in 0..h {
-        for x in 0..w {
-            let i = y * stride + x * 4;
-            data.extend_from_slice(&[bytes[i + 3], bytes[i], bytes[i + 1], bytes[i + 2]]);
-        }
+    let Some(svg) = crate::res::get("logo.svg") else { return Vec::new() };
+    let cache = rune::ImageCache::new(std::sync::Arc::new(|| {}));
+    let img = cache.svg(svg, 64.0, 1.0);
+    if img.wait().is_err() {
+        return Vec::new();
+    }
+    let Some((w, h, rgba)) = img.pixels().to_rgba() else { return Vec::new() };
+    let mut data = Vec::with_capacity(rgba.len());
+    for [r, g, b, a] in rgba.as_chunks::<4>().0 {
+        data.extend_from_slice(&[*a, *r, *g, *b]);
     }
     vec![Icon { width: w as i32, height: h as i32, data }]
 }
@@ -186,7 +184,8 @@ fn logo_pixmap() -> Vec<Icon> {
 /// Puts the plain icon in a folder of the runtime dir, laid out like an icon theme, and returns
 /// the folder. Installed, the icon theme has it anyway.
 fn write_theme() -> String {
-    let root = gtk::glib::user_runtime_dir().join("voicenux").join("icons");
+    let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from).unwrap_or_else(std::env::temp_dir);
+    let root = runtime.join("voicenux").join("icons");
     let dir = root.join("hicolor").join("scalable").join("apps");
     let written = std::fs::create_dir_all(&dir)
         .and_then(|_| std::fs::write(dir.join(format!("{MONO}.svg")), MONO_SVG))

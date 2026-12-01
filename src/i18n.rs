@@ -268,7 +268,7 @@ mod tests {
         for (_, desc, _) in crate::shortcuts::ACTIONS {
             check(desc);
         }
-        for (_, _, title) in crate::ui::window::PAGES {
+        for (_, _, title) in crate::ui::PAGES {
             check(title);
         }
         for f in crate::ui::advanced::FLAGS {

@@ -1,15 +1,25 @@
-//! Settings page. Every option lives here, nobody needs to edit a file.
+//! Settings. Every option lives here, nobody needs to edit a file.
 
-use std::rc::Rc;
+use std::sync::{Arc, Mutex};
 
-use adw::prelude::*;
-use gtk::glib;
+use rune::{Cx, El, ScrollSpec, TextEdit, Transition, Tx, col, el, row, text, text_input};
 
-use super::{label, line_icon, smooth_scroll};
+use super::dialogs::{Confirm, Dialog};
+use super::theme::{Pal, motion, ty};
+use super::widgets::{self, At, Item, Kind};
+use super::{Page, Ui, icons};
 use crate::audio::Device;
+use crate::dsp::blocks::{self, ParamSpec};
 use crate::i18n::{fill, t, t_dyn};
 use crate::shortcuts::{self, ACTIONS};
-use crate::state::{Change, St};
+use crate::state::Change;
+
+#[derive(Default)]
+pub struct SettingsUi {
+    /// What the AI engine takes on disk, counted on a thread: thousands of files.
+    ai_size: Arc<Mutex<Option<u64>>>,
+    ai_counting: std::cell::Cell<bool>,
+}
 
 /// How a setting with a slider is shown and typed.
 #[derive(Clone, Copy)]
@@ -19,7 +29,7 @@ enum Unit {
 }
 
 impl Unit {
-    fn show(self, v: f64) -> String {
+    fn show(self, v: f32) -> String {
         match self {
             Unit::Db => format!("{:+.0} dB", v),
             Unit::Percent => format!("{:.0} %", v * 100.0),
@@ -27,706 +37,266 @@ impl Unit {
     }
 
     /// The number to start typing from.
-    fn bare(self, v: f64) -> String {
+    fn bare(self, v: f32) -> String {
         match self {
             Unit::Db => format!("{v:.1}").trim_end_matches(".0").to_string(),
             Unit::Percent => format!("{:.0}", v * 100.0),
         }
     }
 
-    fn parse(self, text: &str) -> Option<f64> {
+    fn parse(self, text: &str) -> Option<f32> {
         match self {
-            Unit::Db => super::typed_number(text, &["db"]),
-            Unit::Percent => super::typed_number(text, &["%"]).map(|v| v / 100.0),
+            Unit::Db => super::typed_number(text, &["db"]).map(|v| v as f32),
+            Unit::Percent => super::typed_number(text, &["%"]).map(|v| v as f32 / 100.0),
         }
     }
 }
 
-/// A setting with a slider, and its value that you can click to type one. The slider holds at
-/// 0 dB, or at 50 % and 100 %.
-fn scale_row(
-    title: &str,
-    subtitle: &str,
-    min: f64,
-    max: f64,
-    value: f64,
-    unit: Unit,
-    on: impl Fn(f64) + 'static,
-) -> adw::ActionRow {
-    let row = adw::ActionRow::builder().title(title).subtitle(subtitle).build();
-    let scale = gtk::Scale::with_range(gtk::Orientation::Horizontal, min, max, (max - min) / 200.0);
-    scale.set_value(value);
-    scale.set_draw_value(false);
-    scale.set_width_request(220);
-    scale.set_valign(gtk::Align::Center);
-    super::notches(
-        &scale,
-        match unit {
-            Unit::Db => &[0.0],
-            Unit::Percent => &[0.5, 1.0],
-        },
-    );
-    super::wheel_slider(
-        &scale,
-        super::grid(match unit {
-            Unit::Db => 1.0,
-            Unit::Percent => 0.05,
-        }),
-    );
-    let shown = super::value_field(
-        {
-            let scale = scale.clone();
-            move || unit.bare(scale.value())
-        },
-        {
-            let scale = scale.clone();
-            move |f, text| {
-                if let Some(v) = unit.parse(text) {
-                    scale.set_value(v.clamp(min, max));
-                }
-                // Also puts the old value back after something that is not a number.
-                f.set_text(&unit.show(scale.value()));
-            }
-        },
-    );
-    shown.add_css_class("numeric");
-    shown.set_width_chars(7);
-    shown.set_max_width_chars(7);
-    shown.set_valign(gtk::Align::Center);
-    shown.set_text(&unit.show(value));
-    scale.connect_value_changed({
-        let shown = shown.clone();
-        move |s| {
-            shown.set_text(&unit.show(s.value()));
-            on(s.value());
-        }
-    });
-    row.add_suffix(&scale);
-    row.add_suffix(&shown);
-    row
+fn typing_edit(s: &mut Ui) -> &mut TextEdit {
+    &mut s.typing_edit
 }
 
-/// Device names in full. The list shows them whole (it grows up to the window), the row cuts
-/// them only when they really do not fit. The default of a combo row cuts both at 20 letters,
-/// and names like "Audient iD4 Headphones" lose their end.
-fn full_names(row: &adw::ComboRow) {
-    let item_of = |o: &glib::Object| o.downcast_ref::<gtk::ListItem>().cloned();
-    let text_of = |item: &gtk::ListItem| item.item().and_downcast::<gtk::StringObject>().map(|s| s.string());
-
-    let current = gtk::SignalListItemFactory::new();
-    current.connect_setup(move |_, o| {
-        let Some(item) = item_of(o) else { return };
-        let l = gtk::Label::new(None);
-        l.set_xalign(0.0);
-        l.set_ellipsize(gtk::pango::EllipsizeMode::End);
-        l.set_max_width_chars(44);
-        l.set_width_chars(1);
-        item.set_child(Some(&l));
-    });
-    current.connect_bind(move |_, o| {
-        let Some(item) = item_of(o) else { return };
-        if let (Some(l), Some(text)) = (item.child().and_downcast::<gtk::Label>(), text_of(&item)) {
-            l.set_label(&text);
-        }
-    });
-    row.set_factory(Some(&current));
-
-    // In the list: the whole name and a check at the chosen one, like the default.
-    let list = gtk::SignalListItemFactory::new();
-    list.connect_setup(move |_, o| {
-        let Some(item) = item_of(o) else { return };
-        let b = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-        let l = gtk::Label::new(None);
-        l.set_xalign(0.0);
-        l.set_hexpand(true);
-        l.set_ellipsize(gtk::pango::EllipsizeMode::End);
-        l.set_max_width_chars(64);
-        b.append(&l);
-        b.append(&gtk::Image::from_icon_name("object-select-symbolic"));
-        item.set_child(Some(&b));
-    });
-    let check = {
-        let row = row.downgrade();
-        move |item: &gtk::ListItem| {
-            let (Some(row), Some(b)) = (row.upgrade(), item.child()) else { return };
-            let chosen = row.selected_item().is_some() && row.selected_item() == item.item();
-            if let Some(icon) = b.last_child() {
-                icon.set_opacity(if chosen { 1.0 } else { 0.0 });
-            }
-        }
-    };
-    // The items in the list, to move the check when the choice changes.
-    let shown: Rc<std::cell::RefCell<Vec<glib::WeakRef<gtk::ListItem>>>> = Rc::default();
-    row.connect_selected_item_notify({
-        let (shown, check) = (shown.clone(), check.clone());
-        move |_| {
-            shown.borrow_mut().retain(|w| w.upgrade().is_some());
-            for item in shown.borrow().iter().filter_map(|w| w.upgrade()) {
-                check(&item);
-            }
-        }
-    });
-    list.connect_bind(move |_, o| {
-        let Some(item) = item_of(o) else { return };
-        if let (Some(l), Some(text)) =
-            (item.child().and_then(|b| b.first_child()).and_downcast::<gtk::Label>(), text_of(&item))
-        {
-            l.set_label(&text);
-        }
-        check(&item);
-        let mut list = shown.borrow_mut();
-        if !list.iter().any(|w| w.upgrade().as_ref() == Some(&item)) {
-            list.push(item.downgrade());
-        }
-    });
-    row.set_list_factory(Some(&list));
-}
-
-/// A combo row for devices, with "System default" on top. Keeps itself up to date.
-fn device_row(st: &St, title: &str, inputs: bool) -> adw::ComboRow {
-    let row = adw::ComboRow::builder().title(title).build();
-    full_names(&row);
-    let model = gtk::StringList::new(&[]);
-    row.set_model(Some(&model));
-    let names: Rc<std::cell::RefCell<Vec<Option<String>>>> = Rc::default();
-    let last_chosen: Rc<std::cell::RefCell<Option<String>>> = Rc::default();
-    let syncing = Rc::new(std::cell::Cell::new(false));
-    let sync = {
-        let st = st.clone();
-        let row = row.clone();
-        let model = model.clone();
-        let names = names.clone();
-        let last_chosen = last_chosen.clone();
-        let syncing = syncing.clone();
-        move || {
-            syncing.set(true);
-            let list: Vec<Device> = if inputs { st.inputs.borrow().clone() } else { st.outputs.borrow().clone() };
-            let active = if inputs { st.active_input.borrow().clone() } else { st.active_output.borrow().clone() };
-            let chosen = if inputs { st.config.borrow().input.clone() } else { st.config.borrow().output.clone() };
-            let mut n: Vec<Option<String>> = vec![None];
-            let default_label = match &active {
-                Some(d) if chosen.is_none() => fill(t("System default ({})"), &[&d.description]),
-                _ => t("System default").to_string(),
-            };
-            let mut labels = vec![default_label];
-            for d in &list {
-                n.push(Some(d.name.clone()));
-                labels.push(d.description.clone());
-            }
-            // A chosen device that is unplugged right now stays in the list.
-            if let Some(c) = &chosen
-                && !list.iter().any(|d| &d.name == c)
+/// A value that looks like a label. A click opens it for typing: Enter or a click anywhere else
+/// puts the value in, Escape keeps the old one.
+pub fn value_field(
+    s: &Ui,
+    p: &Pal,
+    key: &str,
+    shown: String,
+    start: String,
+    parse: impl Fn(&str) -> Option<f32> + Clone + 'static,
+    set: impl Fn(&mut Ui, f32) + Clone + 'static,
+) -> El {
+    if s.typing_key.as_deref() == Some(key) {
+        let (p1, s1) = (parse.clone(), set.clone());
+        let commit = move |s: &mut Ui| {
+            if s.typing_key.take().is_some()
+                && let Some(v) = p1(&s.typing_edit.text)
             {
-                n.push(Some(c.clone()));
-                labels.push(fill(t("{} (not connected)"), &[c]));
+                s1(s, v);
             }
-            let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
-            model.splice(0, model.n_items(), &refs);
-            let pos = n.iter().position(|x| *x == chosen).unwrap_or(0);
-            row.set_selected(pos as u32);
-            *names.borrow_mut() = n;
-            *last_chosen.borrow_mut() = chosen;
-            syncing.set(false);
-        }
-    };
-    sync();
-    row.connect_selected_notify({
-        let st = st.clone();
-        let names = names.clone();
-        let syncing = syncing.clone();
-        move |r| {
-            if syncing.get() {
-                return;
-            }
-            let pick = names.borrow().get(r.selected() as usize).cloned().flatten();
-            st.update(|c| if inputs { c.input = pick } else { c.output = pick });
-        }
-    });
-    st.subscribe({
-        let weak = Rc::downgrade(st);
-        move |c| match c {
-            Change::Devices => sync(),
-            Change::Settings => {
-                if let Some(st) = weak.upgrade() {
-                    let chosen =
-                        if inputs { st.config.borrow().input.clone() } else { st.config.borrow().output.clone() };
-                    if chosen != *last_chosen.borrow() {
-                        sync();
-                    }
-                }
-            }
-            _ => {}
-        }
-    });
-    row
-}
-
-/// A section of the settings: a Lucide icon, a title and its rows in a card.
-struct Group {
-    widget: gtk::Box,
-    head: gtk::Box,
-    list: gtk::ListBox,
-}
-
-impl Group {
-    fn new(pic: &str, title: &str, description: &str) -> Self {
-        let head = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-        head.add_css_class("vn-settings-head");
-        // The icon sits on the line of the title, the description goes under both.
-        let img = line_icon(pic, 22);
-        img.set_valign(gtk::Align::Start);
-        img.set_margin_top(1);
-        head.append(&img);
-        let texts = gtk::Box::new(gtk::Orientation::Vertical, 2);
-        texts.set_valign(gtk::Align::Start);
-        texts.set_hexpand(true);
-        let t = label(title, &["vn-settings-title"]);
-        t.set_xalign(0.0);
-        texts.append(&t);
-        if !description.is_empty() {
-            let d = label(description, &["dim-label"]);
-            d.set_xalign(0.0);
-            d.set_wrap(true);
-            texts.append(&d);
-        }
-        head.append(&texts);
-        let list = gtk::ListBox::new();
-        list.set_selection_mode(gtk::SelectionMode::None);
-        list.add_css_class("boxed-list");
-        list.add_css_class("vn-settings-list");
-        let widget = gtk::Box::new(gtk::Orientation::Vertical, 12);
-        widget.append(&head);
-        widget.append(&list);
-        Self { widget, head, list }
+        };
+        let c2 = commit.clone();
+        return row()
+            .key(format!("{key}-typing"))
+            .w(84.0)
+            .h(28.0)
+            .px(8.0)
+            .center_y()
+            .radius(8.0)
+            .fill(p.well)
+            .border(1.0, p.accent)
+            .child(
+                text_input(&s.typing_edit, ty::NUMBER)
+                    .key(format!("{key}-input"))
+                    .single_line()
+                    .label(shown.clone())
+                    .color(p.text)
+                    .w_full()
+                    .on_edit(typing_edit)
+                    .on_submit(move |s: &mut Ui, _tx: &mut Tx| commit(s))
+                    .on_focus_change(move |s: &mut Ui, focused: bool, _tx: &mut Tx| {
+                        if !focused {
+                            c2(s);
+                        }
+                    })
+                    .on_input_key(|s: &mut Ui, ev: &rune::KeyEvent, _tx: &mut Tx| {
+                        if matches!(ev.key, rune::Key::Escape) {
+                            s.typing_key = None;
+                            return true;
+                        }
+                        false
+                    }),
+            );
     }
-
-    fn add(&self, row: &impl IsA<gtk::Widget>) {
-        self.list.append(row);
-    }
-
-    fn set_header_suffix(&self, w: &impl IsA<gtk::Widget>) {
-        w.set_valign(gtk::Align::Center);
-        self.head.append(w);
-    }
-}
-
-/// Settings, and Advanced as a page behind it.
-pub struct SettingsPage {
-    pub widget: adw::NavigationView,
-    pub advanced_search: gtk::SearchEntry,
-}
-
-pub fn build(st: &St, window: &adw::ApplicationWindow) -> SettingsPage {
-    let header = adw::HeaderBar::new();
-    header.set_title_widget(Some(&adw::WindowTitle::new(t("Settings"), "")));
-    let page = gtk::Box::new(gtk::Orientation::Vertical, 30);
-    page.set_margin_top(18);
-    page.set_margin_bottom(36);
-    page.set_margin_start(24);
-    page.set_margin_end(24);
-    let c = st.config.borrow().clone();
-
-    // Microphone.
-    let mic = Group::new("mic", t("Microphone"), t("The real microphone you talk into."));
-    mic.add(&device_row(st, t("Microphone"), true));
-    mic.add(&scale_row(
-        t("Microphone volume"),
-        t("Raise it if your voice is too quiet."),
-        -12.0,
-        24.0,
-        c.input_gain_db as f64,
-        Unit::Db,
-        {
-            let st = st.clone();
-            move |v| st.update(|c| c.input_gain_db = v as f32)
-        },
-    ));
-    let denoise = adw::SwitchRow::builder()
-        .title(t("Noise suppression"))
-        .subtitle(t("Removes fans, keyboards and other noise around you."))
-        .active(c.noise_suppression)
-        .build();
-    denoise.connect_active_notify({
-        let st = st.clone();
-        move |r| st.update(|c| c.noise_suppression = r.is_active())
-    });
-    mic.add(&denoise);
-    let gate = adw::SwitchRow::builder()
-        .title(t("Noise gate"))
-        .subtitle(t("Mutes the microphone while you are quiet."))
-        .active(c.gate)
-        .build();
-    let gate_level = scale_row(
-        t("Gate level"),
-        t("Sounds below this level are muted."),
-        -80.0,
-        -20.0,
-        c.gate_db as f64,
-        Unit::Db,
-        {
-            let st = st.clone();
-            move |v| st.update(|c| c.gate_db = v as f32)
-        },
-    );
-    gate_level.set_visible(c.gate);
-    gate.connect_active_notify({
-        let st = st.clone();
-        let gate_level = gate_level.clone();
-        move |r| {
-            gate_level.set_visible(r.is_active());
-            st.update(|c| c.gate = r.is_active())
-        }
-    });
-    mic.add(&gate);
-    mic.add(&gate_level);
-    page.append(&mic.widget);
-
-    // Virtual microphone.
-    let virt = Group::new(
-        "mic-vocal",
-        t("Voicenux Microphone"),
-        t("Apps hear your new voice through this microphone. Pick it in Discord, OBS or your game."),
-    );
-    let default = adw::SwitchRow::builder()
-        .title(t("Use as default microphone"))
-        .subtitle(t("The easiest way: every app that uses the default microphone gets your new voice."))
-        .active(c.default_mic)
-        .build();
-    default.connect_active_notify({
-        let st = st.clone();
-        move |r| {
-            let active = r.is_active();
-            if st.config.borrow().default_mic != active {
-                st.update(|c| c.default_mic = active);
-            }
-        }
-    });
-    // The welcome dialog sets this too.
-    st.subscribe({
-        let (weak, default) = (Rc::downgrade(st), default.clone());
-        move |c| {
-            if let (Change::Settings, Some(st)) = (c, weak.upgrade()) {
-                let on = st.config.borrow().default_mic;
-                if default.is_active() != on {
-                    default.set_active(on);
-                }
-            }
-        }
-    });
-    virt.add(&default);
-    virt.add(&scale_row(t("Volume"), t("How loud apps hear you."), -24.0, 12.0, c.mic_volume_db as f64, Unit::Db, {
-        let st = st.clone();
-        move |v| st.update(|c| c.mic_volume_db = v as f32)
-    }));
-    let discord = adw::ActionRow::builder()
-        .title(t("Sounds in Discord"))
-        .subtitle(t("If your friends do not hear the soundboard"))
-        .activatable(true)
-        .build();
-    discord.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
-    discord.connect_activated({
-        let st = st.clone();
-        move |r| super::soundboard::discord_help(&st, r)
-    });
-    let users = adw::ActionRow::builder().title(t("Used by")).build();
-    let users_label = label("", &["dim-label"]);
-    users.add_suffix(&users_label);
-    let sync_users = {
-        let st = st.clone();
-        move || {
-            let u = st.users.borrow().clone();
-            users_label.set_label(&if u.is_empty() { t("No app right now").to_string() } else { u.join(", ") });
-        }
-    };
-    sync_users();
-    virt.add(&users);
-    virt.add(&discord);
-    page.append(&virt.widget);
-
-    // Hear myself.
-    let hear =
-        Group::new("headphones", t("Hear myself"), t("Where you hear your own changed voice and the soundboard."));
-    hear.add(&device_row(st, t("Headphones"), false));
-    hear.add(&scale_row(
-        t("Volume"),
-        t("Only for you, apps do not hear this."),
-        0.0,
-        1.5,
-        c.monitor_volume as f64,
-        Unit::Percent,
-        {
-            let st = st.clone();
-            move |v| st.update(|c| c.monitor_volume = v as f32)
-        },
-    ));
-    let cues = adw::SwitchRow::builder()
-        .title(t("Switch sounds"))
-        .subtitle(t(
-            "A short sound when you turn something on or off, or a shortcut changes your voice. Only you hear it.",
-        ))
-        .active(c.switch_sounds)
-        .build();
-    let cue_volume = scale_row(
-        t("Volume of the switch sounds"),
-        t("Only for you, apps do not hear this."),
-        0.0,
-        1.0,
-        c.switch_volume as f64,
-        Unit::Percent,
-        {
-            let st = st.clone();
-            move |v| st.update(|c| c.switch_volume = v as f32)
-        },
-    );
-    let test = gtk::Button::with_label(t("Test"));
-    test.set_valign(gtk::Align::Center);
-    test.set_tooltip_text(Some(t("Plays a switch sound at this volume")));
-    test.connect_clicked({
-        let st = st.clone();
-        move |_| st.play_cue(true)
-    });
-    cue_volume.add_suffix(&test);
-    cue_volume.set_sensitive(c.switch_sounds);
-    cues.connect_active_notify({
-        let (st, cue_volume) = (st.clone(), cue_volume.clone());
-        move |r| {
-            st.update(|c| c.switch_sounds = r.is_active());
-            cue_volume.set_sensitive(r.is_active());
-        }
-    });
-    hear.add(&cues);
-    hear.add(&cue_volume);
-    page.append(&hear.widget);
-
-    // Shortcuts.
-    let keys = Group::new(
-        "keyboard",
-        t("Shortcuts"),
-        t("Work everywhere, even in games. Your desktop asks once to confirm the keys."),
-    );
-    let setup = gtk::Button::with_label(t("Set up shortcuts"));
-    setup.add_css_class("suggested-action");
-    setup.set_valign(gtk::Align::Center);
-    keys.set_header_suffix(&setup);
-    setup.connect_clicked({
-        let st = st.clone();
-        move |_| shortcuts::configure(&st, &st.keys)
-    });
-    let key_rows: Vec<(String, adw::ActionRow)> = ACTIONS
-        .iter()
-        .map(|(id, desc, _)| {
-            let row = adw::ActionRow::builder().title(t_dyn(desc)).use_markup(false).build();
-            keys.add(&row);
-            (id.to_string(), row)
+    let key_owned = key.to_string();
+    el().key(format!("{key}-value"))
+        .role("button")
+        .label(shown.clone())
+        .help(t("Click to type a value").to_string())
+        .h(28.0)
+        .min_w(56.0)
+        .px(8.0)
+        .center()
+        .radius(8.0)
+        .hover_fill(p.card_hover)
+        .cursor(rune::Cursor::Text)
+        .child(text(shown).font(ty::NUMBER).color(p.accent_text))
+        .on_press(move |s: &mut Ui| {
+            let mut e = TextEdit::new(start.clone());
+            e.focused = true;
+            e.set_selection(0, e.text.len());
+            s.typing_edit = e;
+            s.typing_key = Some(key_owned.clone());
         })
-        .collect();
-    let no_portal = adw::ActionRow::builder()
-        .title(t("Your desktop has no global shortcuts"))
-        .subtitle(t("Add a shortcut in your desktop's keyboard settings that runs a command like “voicenux toggle” or “voicenux voice robot”."))
-        .build();
-    keys.add(&no_portal);
-    let in_app = adw::ActionRow::builder()
-        .title(t("Keys in the app"))
-        .subtitle(t("Ctrl+F searches, Ctrl+T turns the voice changer on or off, and more."))
-        .activatable(true)
-        .build();
-    let f1 = label("F1", &["vn-key"]);
-    f1.set_valign(gtk::Align::Center);
-    in_app.add_suffix(&f1);
-    in_app.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
-    in_app.connect_activated({
-        let window = window.clone();
-        move |_| super::help::show(&window)
-    });
-    keys.add(&in_app);
-    let sync_keys = {
-        let st = st.clone();
-        let setup = setup.clone();
-        let no_portal = no_portal.clone();
-        move || {
-            let k = st.keys.borrow();
-            no_portal.set_visible(k.unavailable);
-            setup.set_visible(!k.unavailable);
-            setup.set_label(if k.bound.is_empty() { t("Set up shortcuts") } else { t("Change shortcuts") });
-            for (id, row) in &key_rows {
-                row.set_visible(!k.unavailable);
-                let text = k.bound.get(id).cloned().filter(|s| !s.is_empty());
-                row.set_subtitle(&text.unwrap_or_else(|| t("Not set").to_string()));
-            }
-        }
+}
+
+/// The value of a voice setting, as text. A click lets you type one.
+pub fn value_label(
+    s: &Ui,
+    p: &Pal,
+    key: &str,
+    ps: &'static ParamSpec,
+    value: f32,
+    set: impl Fn(&mut Ui, f32) + Clone + 'static,
+) -> El {
+    let shown = t_dyn(&blocks::format_value(ps, value));
+    let start = blocks::format_value(ps, value);
+    value_field(s, p, key, shown, start, move |text| blocks::parse_value(ps, text), set)
+}
+
+/// A setting with a slider and its value, which a click lets you type. The slider holds at 0 dB,
+/// or at 50 % and 100 %.
+#[allow(clippy::too_many_arguments)]
+fn scale_row(
+    s: &Ui,
+    p: &Pal,
+    key: &str,
+    title: &str,
+    sub: &str,
+    (min, max): (f32, f32),
+    value: f32,
+    unit: Unit,
+    set: impl Fn(&mut Ui, f32) + Clone + 'static,
+) -> El {
+    let frac = s.slid(key, (value - min) / (max - min));
+    let shown_value = min + frac * (max - min);
+    let notches: Vec<f32> = match unit {
+        Unit::Db => vec![0.0],
+        Unit::Percent => vec![0.5, 1.0],
+    }
+    .into_iter()
+    .filter(|n| *n >= min && *n <= max)
+    .map(|n| (n - min) / (max - min))
+    .collect();
+    let step = match unit {
+        Unit::Db => 1.0,
+        Unit::Percent => 0.05,
     };
-    sync_keys();
-    page.append(&keys.widget);
-    page.append(&api_group(st).widget);
-
-    // Performance.
-    let perf = Group::new("zap", t("Performance"), "");
-    let low = adw::SwitchRow::builder()
-        .title(t("Low latency"))
-        .subtitle(t("Less delay between talking and hearing yourself. Pitch effects sound a little rougher."))
-        .active(c.low_latency)
-        .build();
-    low.connect_active_notify({
-        let st = st.clone();
-        move |r| st.update(|c| c.low_latency = r.is_active())
-    });
-    perf.add(&low);
-    page.append(&perf.widget);
-    page.append(&ai_group(st).widget);
-    page.append(&speech_group().widget);
-
-    // App.
-    let app = Group::new("settings", t("App"), "");
-    let autostart = adw::SwitchRow::builder()
-        .title(t("Start with the computer"))
-        .subtitle(t("Starts in the background, without a window."))
-        .active(c.autostart)
-        .build();
-    autostart.connect_active_notify({
-        let st = st.clone();
-        move |r| {
-            if r.is_active() != st.config.borrow().autostart {
-                crate::app::set_autostart(&st, r.is_active());
-            }
+    let snap = move |v: f32| ((v / step).round() * step).clamp(min, max);
+    let (set1, set2) = (set.clone(), set.clone());
+    let slider = widgets::slider(
+        p,
+        format!("{key}-slider"),
+        title,
+        frac,
+        &notches,
+        move |s: &mut Ui, f: f32, _done: bool, _tx: &mut Tx| set1(s, snap(min + f * (max - min))),
+    )
+    .w(220.0)
+    .on_wheel(move |s: &mut Ui, e: rune::WheelEvent, _tx: &mut Tx| {
+        if !s.st.config.borrow().wheel_sliders || e.precise {
+            return false;
         }
+        let dir = if e.dy < 0.0 || e.dx > 0.0 { step } else { -step };
+        set2(s, snap(value + dir));
+        true
     });
-    // The welcome dialog asks too.
-    st.subscribe({
-        let (weak, autostart) = (Rc::downgrade(st), autostart.clone());
-        move |c| {
-            if let (Change::Settings, Some(st)) = (c, weak.upgrade()) {
-                autostart.set_active(st.config.borrow().autostart);
-            }
-        }
-    });
-    app.add(&autostart);
-    let tray = adw::SwitchRow::builder()
-        .title(t("Keep running when closed"))
-        .subtitle(t("Voicenux stays in the tray, so your voice keeps working after you close the window."))
-        .active(c.close_to_tray)
-        .build();
-    if !st.tray.get() {
-        tray.set_sensitive(false);
-        tray.set_subtitle(t("Needs a tray icon area. On GNOME, install the AppIndicator extension."));
+    let field = value_field(
+        s,
+        p,
+        key,
+        unit.show(shown_value),
+        unit.bare(value),
+        move |t| unit.parse(t).map(|v| v.clamp(min, max)),
+        set,
+    );
+    widgets::setting(p, key.to_string(), None, title, sub, row().gap(8.0).center_y().child(slider).child(field))
+}
+
+fn switch_row(p: &Pal, key: &str, title: &str, sub: &str, on: bool, flip: impl Fn(&mut Ui) + 'static) -> El {
+    widgets::setting(
+        p,
+        key.to_string(),
+        None,
+        title,
+        sub,
+        widgets::switch(p, format!("{key}-switch"), on, title).on_press(flip),
+    )
+}
+
+/// A row that opens something, with an arrow.
+fn link_row(
+    p: &Pal,
+    key: &str,
+    title: &str,
+    sub: &str,
+    extra: Option<El>,
+    open: impl Fn(&mut Ui, &mut Tx) + 'static,
+) -> El {
+    let mut r = row().gap(8.0).center_y();
+    if let Some(e) = extra {
+        r = r.child(e);
     }
-    tray.connect_active_notify({
-        let st = st.clone();
-        move |r| st.update(|c| c.close_to_tray = r.is_active())
-    });
-    app.add(&tray);
-    let mono = adw::SwitchRow::builder()
-        .title(t("Simple tray icon"))
-        .subtitle(t("A plain icon in the color of your panel, instead of the blue logo."))
-        .active(c.tray_mono)
-        .sensitive(st.tray.get())
-        .build();
-    mono.connect_active_notify({
-        let st = st.clone();
-        move |r| st.update(|c| c.tray_mono = r.is_active())
-    });
-    app.add(&mono);
-    // Appearance as buttons side by side, all choices in sight.
-    let look = adw::ActionRow::builder().title(t("Appearance")).build();
-    let looks = adw::ToggleGroup::new();
-    looks.add_css_class("vn-segmented");
-    looks.set_valign(gtk::Align::Center);
-    // Lucide like the rest of the settings: the theme's own sun is a plain dot in Breeze.
-    for (name, icon, text) in
-        [("system", "monitor", t("System")), ("light", "sun", t("Light")), ("dark", "moon", t("Dark"))]
+    r = r.child(icons::line("chevron-right", 16.0, p.faint));
+    widgets::setting(p, key.to_string(), None, title, sub, r)
+        .role("button")
+        .label(title.to_string())
+        .focusable(true)
+        .radius(12.0)
+        .hover_fill(p.card)
+        .on_press_tx(open)
+}
+
+/// A section: a Lucide icon, a title, a line about it and its rows in a card.
+fn group(p: &Pal, key: &str, icon: &str, title: &str, about: &str, suffix: Option<El>, rows: Vec<El>) -> El {
+    let mut texts = col().grow(1.0).min_w(0.0).gap(2.0).child(text(title.to_string()).font(ty::TITLE).color(p.text));
+    if !about.is_empty() {
+        texts = texts.child(text(about.to_string()).font(ty::BODY).color(p.dim).wrap());
+    }
+    let mut head =
+        row().w_full().gap(12.0).items_start().child(icons::line(icon, 22.0, p.accent_text).mt(2.0)).child(texts);
+    if let Some(s) = suffix {
+        head = head.child(s);
+    }
+    col().key(format!("set-{key}")).w_full().gap(12.0).child(head).child(widgets::group(
+        p,
+        format!("set-{key}-rows"),
+        rows,
+    ))
+}
+
+/// A dropdown of devices, with "System default" on top.
+fn device_row(s: &Ui, p: &Pal, inputs: bool) -> El {
+    let st = &s.st;
+    let list: Vec<Device> = if inputs { st.inputs.borrow().clone() } else { st.outputs.borrow().clone() };
+    let active = if inputs { st.active_input.borrow().clone() } else { st.active_output.borrow().clone() };
+    let chosen = if inputs { st.config.borrow().input.clone() } else { st.config.borrow().output.clone() };
+    let default_label = match &active {
+        Some(d) if chosen.is_none() => fill(t("System default ({})"), &[&d.description]),
+        _ => t("System default").to_string(),
+    };
+    let mut options: Vec<(Option<String>, String)> = vec![(None, default_label)];
+    for d in &list {
+        options.push((Some(d.name.clone()), d.description.clone()));
+    }
+    // A chosen device that is unplugged right now stays in the list.
+    if let Some(c) = &chosen
+        && !list.iter().any(|d| &d.name == c)
     {
-        let content = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-        content.append(&line_icon(icon, 16));
-        content.append(&gtk::Label::new(Some(text)));
-        looks.add(adw::Toggle::builder().name(name).child(&content).tooltip(text).build());
+        options.push((Some(c.clone()), fill(t("{} (not connected)"), &[c])));
     }
-    looks.set_active_name(Some(&c.appearance));
-    looks.connect_active_name_notify({
-        let st = st.clone();
-        move |g| {
-            if let Some(name) = g.active_name() {
-                st.update(|c| c.appearance = name.to_string());
-            }
-        }
+    let current = options.iter().find(|(n, _)| *n == chosen).map(|(_, l)| l.clone()).unwrap_or_default();
+    let key = if inputs { "set-mic-device" } else { "set-out-device" };
+    let title = if inputs { t("Microphone") } else { t("Headphones") };
+    let dd = widgets::dropdown(p, key, &current).on_press(move |s: &mut Ui| {
+        let items = options
+            .iter()
+            .map(|(name, label)| {
+                let on = *name == chosen;
+                let name = name.clone();
+                Item::new("check", label.clone(), move |s, _| {
+                    let pick = name.clone();
+                    s.st.update(|c| if inputs { c.input = pick } else { c.output = pick });
+                })
+                .checked(on)
+            })
+            .collect();
+        let mut m = widgets::Menu::new(At::Below(key.to_string()), items);
+        m.width = 380.0;
+        s.menu = Some(m);
     });
-    look.add_suffix(&looks);
-    app.add(&look);
-    let tips = adw::ActionRow::builder()
-        .title(t("Show the tips again"))
-        .subtitle(t("They show when you open a page"))
-        .activatable(true)
-        .build();
-    tips.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
-    tips.connect_activated({
-        let st = st.clone();
-        move |_| {
-            st.update(|c| c.tours.clear());
-            st.notify(crate::state::Change::Notice(t("The tips show again on each page").to_string()));
-        }
-    });
-    let welcome = adw::ActionRow::builder().title(t("Show the welcome again")).activatable(true).build();
-    welcome.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
-    welcome.connect_activated({
-        let st = st.clone();
-        let window = window.clone();
-        move |_| super::onboarding::show(&st, &window)
-    });
-    app.add(&welcome);
-    app.add(&tips);
-    let about = adw::ActionRow::builder().title(t("About Voicenux")).activatable(true).build();
-    about.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
-    about.connect_activated({
-        let window = window.clone();
-        move |_| about_dialog().present(Some(&window))
-    });
-    app.add(&about);
-    page.append(&app.widget);
-
-    // The rest, for tinkerers, on a page of its own.
-    let nav = adw::NavigationView::new();
-    let more = Group::new("sliders-horizontal", t("Advanced"), "");
-    let open = adw::ActionRow::builder()
-        .title(t("Advanced settings"))
-        .subtitle(t("For tinkerers: everything else you can set, and experiments."))
-        .activatable(true)
-        .build();
-    open.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
-    open.connect_activated({
-        let nav = nav.downgrade();
-        move |_| {
-            if let Some(nav) = nav.upgrade() {
-                nav.push_by_tag("advanced");
-            }
-        }
-    });
-    more.add(&open);
-    page.append(&more.widget);
-
-    super::follow_settings(&st.config.borrow());
-    st.subscribe({
-        let st = Rc::downgrade(st);
-        move |c| match c {
-            Change::Users => sync_users(),
-            Change::Settings => {
-                sync_keys();
-                if let Some(st) = st.upgrade() {
-                    super::follow_settings(&st.config.borrow());
-                }
-            }
-            _ => {}
-        }
-    });
-
-    super::popup::menus_in(&page);
-    let clamp = adw::Clamp::builder().maximum_size(760).tightening_threshold(560).child(&page).build();
-    let scroll = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).child(&clamp).build();
-    smooth_scroll(&scroll);
-    let view = adw::ToolbarView::new();
-    view.add_top_bar(&header);
-    view.set_content(Some(&scroll));
-    nav.add(&adw::NavigationPage::builder().title(t("Settings")).tag("settings").child(&view).build());
-    let advanced = super::advanced::page(st);
-    nav.add(&advanced.widget);
-    SettingsPage { widget: nav, advanced_search: advanced.search }
+    widgets::setting(p, format!("{key}-row"), None, title, "", dd)
 }
 
 /// "5.8 GB", with a comma where the language writes one.
@@ -734,491 +304,643 @@ fn gigabytes(bytes: u64) -> String {
     crate::i18n::decimals(format!("{:.1} GB", bytes as f64 / 1e9))
 }
 
+pub fn view(s: &Ui, _cx: &mut Cx<Ui>, p: &Pal) -> El {
+    let st = &s.st;
+    let c = st.config.borrow().clone();
+
+    let mic = group(p, "mic", "mic", t("Microphone"), t("The real microphone you talk into."), None, {
+        let mut rows = vec![
+            device_row(s, p, true),
+            scale_row(
+                s,
+                p,
+                "set-gain",
+                t("Microphone volume"),
+                t("Raise it if your voice is too quiet."),
+                (-12.0, 24.0),
+                c.input_gain_db,
+                Unit::Db,
+                |s: &mut Ui, v: f32| s.st.update(|c| c.input_gain_db = v),
+            ),
+            switch_row(
+                p,
+                "set-denoise",
+                t("Noise suppression"),
+                t("Removes fans, keyboards and other noise around you."),
+                c.noise_suppression,
+                |s: &mut Ui| {
+                    let on = !s.st.config.borrow().noise_suppression;
+                    s.st.update(|c| c.noise_suppression = on);
+                },
+            ),
+            switch_row(
+                p,
+                "set-gate",
+                t("Noise gate"),
+                t("Mutes the microphone while you are quiet."),
+                c.gate,
+                |s: &mut Ui| {
+                    let on = !s.st.config.borrow().gate;
+                    s.st.update(|c| c.gate = on);
+                },
+            ),
+        ];
+        if c.gate {
+            rows.push(scale_row(
+                s,
+                p,
+                "set-gate-db",
+                t("Gate level"),
+                t("Sounds below this level are muted."),
+                (-80.0, -20.0),
+                c.gate_db,
+                Unit::Db,
+                |s: &mut Ui, v: f32| s.st.update(|c| c.gate_db = v),
+            ));
+        }
+        rows
+    });
+
+    let users = st.users.borrow().clone();
+    let virt = group(
+        p,
+        "virt",
+        "mic-vocal",
+        t("Voicenux Microphone"),
+        t("Apps hear your new voice through this microphone. Pick it in Discord, OBS or your game."),
+        None,
+        vec![
+            switch_row(
+                p,
+                "set-default-mic",
+                t("Use as default microphone"),
+                t("The easiest way: every app that uses the default microphone gets your new voice."),
+                c.default_mic,
+                |s: &mut Ui| {
+                    let on = !s.st.config.borrow().default_mic;
+                    s.st.update(|c| c.default_mic = on);
+                },
+            ),
+            scale_row(
+                s,
+                p,
+                "set-mic-volume",
+                t("Volume"),
+                t("How loud apps hear you."),
+                (-24.0, 12.0),
+                c.mic_volume_db,
+                Unit::Db,
+                |s: &mut Ui, v: f32| s.st.update(|c| c.mic_volume_db = v),
+            ),
+            widgets::setting(
+                p,
+                "set-users",
+                None,
+                t("Used by"),
+                "",
+                text(if users.is_empty() { t("No app right now").to_string() } else { users.join(", ") })
+                    .font(ty::BODY)
+                    .color(p.dim)
+                    .max_w(300.0)
+                    .truncate(),
+            ),
+            link_row(
+                p,
+                "set-discord",
+                t("Sounds in Discord"),
+                t("If your friends do not hear the soundboard"),
+                None,
+                |s: &mut Ui, _| s.open_dialog(Dialog::Discord),
+            ),
+        ],
+    );
+
+    let hear = group(
+        p,
+        "hear",
+        "headphones",
+        t("Hear myself"),
+        t("Where you hear your own changed voice and the soundboard."),
+        None,
+        {
+            let mut rows = vec![
+                device_row(s, p, false),
+                scale_row(
+                    s,
+                    p,
+                    "set-monitor",
+                    t("Volume"),
+                    t("Only for you, apps do not hear this."),
+                    (0.0, 1.5),
+                    c.monitor_volume,
+                    Unit::Percent,
+                    |s: &mut Ui, v: f32| s.st.update(|c| c.monitor_volume = v),
+                ),
+                switch_row(
+                    p,
+                    "set-cues",
+                    t("Switch sounds"),
+                    t(
+                        "A short sound when you turn something on or off, or a shortcut changes your voice. Only you hear it.",
+                    ),
+                    c.switch_sounds,
+                    |s: &mut Ui| {
+                        let on = !s.st.config.borrow().switch_sounds;
+                        s.st.update(|c| c.switch_sounds = on);
+                    },
+                ),
+            ];
+            if c.switch_sounds {
+                let mut cue = scale_row(
+                    s,
+                    p,
+                    "set-cue-volume",
+                    t("Volume of the switch sounds"),
+                    t("Only for you, apps do not hear this."),
+                    (0.0, 1.0),
+                    c.switch_volume,
+                    Unit::Percent,
+                    |s: &mut Ui, v: f32| s.st.update(|c| c.switch_volume = v),
+                );
+                cue = cue.child(
+                    widgets::button(p, "set-cue-test", None, t("Test"), Kind::Normal)
+                        .h(32.0)
+                        .help(t("Plays a switch sound at this volume").to_string())
+                        .on_press(|s: &mut Ui| s.st.play_cue(true)),
+                );
+                rows.push(cue);
+            }
+            rows
+        },
+    );
+
+    let k = st.keys.borrow();
+    let mut key_rows = Vec::new();
+    if k.unavailable {
+        key_rows.push(widgets::setting(
+            p,
+            "set-no-portal",
+            None,
+            t("Your desktop has no global shortcuts"),
+            t("Add a shortcut in your desktop's keyboard settings that runs a command like “voicenux toggle” or “voicenux voice robot”."),
+            el(),
+        ));
+    } else {
+        for (id, desc, _) in ACTIONS {
+            let bound = k.bound.get(*id).cloned().filter(|s| !s.is_empty());
+            key_rows.push(widgets::setting(
+                p,
+                format!("set-key-{id}"),
+                None,
+                &t_dyn(desc),
+                "",
+                match bound {
+                    Some(b) => widgets::keycaps(p, &b),
+                    None => text(t("Not set").to_string()).font(ty::SMALL).color(p.faint),
+                },
+            ));
+        }
+    }
+    key_rows.push(link_row(
+        p,
+        "set-in-app",
+        t("Keys in the app"),
+        t("Ctrl+F searches, Ctrl+T turns the voice changer on or off, and more."),
+        Some(widgets::keycap(p, "F1")),
+        |s: &mut Ui, _| s.open_dialog(Dialog::Help),
+    ));
+    let setup = (!k.unavailable).then(|| {
+        widgets::button(
+            p,
+            "set-shortcuts",
+            Some("keyboard"),
+            if k.bound.is_empty() { t("Set up shortcuts") } else { t("Change shortcuts") },
+            Kind::Primary,
+        )
+        .on_press(|s: &mut Ui| shortcuts::configure(&s.st, &s.st.keys))
+    });
+    drop(k);
+    let keys = group(
+        p,
+        "keys",
+        "keyboard",
+        t("Shortcuts"),
+        t("Work everywhere, even in games. Your desktop asks once to confirm the keys."),
+        setup,
+        key_rows,
+    );
+
+    let apis = api_group(s, p, &c);
+
+    let perf = group(
+        p,
+        "perf",
+        "zap",
+        t("Performance"),
+        "",
+        None,
+        vec![switch_row(
+            p,
+            "set-low-latency",
+            t("Low latency"),
+            t("Less delay between talking and hearing yourself. Pitch effects sound a little rougher."),
+            c.low_latency,
+            |s: &mut Ui| {
+                let on = !s.st.config.borrow().low_latency;
+                s.st.update(|c| c.low_latency = on);
+            },
+        )],
+    );
+
+    let ai = ai_group(s, p, &c);
+    let speech = speech_group(p);
+
+    let tray = st.tray.get();
+    let mut tray_row = switch_row(
+        p,
+        "set-tray",
+        t("Keep running when closed"),
+        if tray {
+            t("Voicenux stays in the tray, so your voice keeps working after you close the window.")
+        } else {
+            t("Needs a tray icon area. On GNOME, install the AppIndicator extension.")
+        },
+        c.close_to_tray,
+        |s: &mut Ui| {
+            if s.st.tray.get() {
+                let on = !s.st.config.borrow().close_to_tray;
+                s.st.update(|c| c.close_to_tray = on);
+            }
+        },
+    );
+    let mut mono_row = switch_row(
+        p,
+        "set-mono",
+        t("Simple tray icon"),
+        t("A plain icon in the color of your panel, instead of the blue logo."),
+        c.tray_mono,
+        |s: &mut Ui| {
+            if s.st.tray.get() {
+                let on = !s.st.config.borrow().tray_mono;
+                s.st.update(|c| c.tray_mono = on);
+            }
+        },
+    );
+    if !tray {
+        tray_row = tray_row.opacity(0.55);
+        mono_row = mono_row.opacity(0.55);
+    }
+    // Appearance as buttons side by side, all choices in sight.
+    let mut looks =
+        row().key("set-looks").role("radiogroup").focus_group().padding(3.0).gap(2.0).radius(12.0).fill(p.well);
+    for (name, icon, label) in
+        [("system", "monitor", t("System")), ("light", "sun", t("Light")), ("dark", "moon", t("Dark"))]
+    {
+        let on = c.appearance == name;
+        let mut b = row()
+            .key(format!("look-{name}"))
+            .role("radio")
+            .label(label.to_string())
+            .checked(on)
+            .focusable(true)
+            .h(34.0)
+            .px(12.0)
+            .gap(6.0)
+            .center_y()
+            .radius(9.0)
+            .child(icons::line(icon, 15.0, if on { rune::Color::WHITE } else { p.dim }))
+            .child(text(label.to_string()).font(ty::LABEL).color(if on { rune::Color::WHITE } else { p.text }));
+        b = if on {
+            b.fill(p.accent).linear_gradient(widgets::GRAD_ANGLE, widgets::grad(p))
+        } else {
+            b.hover_fill(p.card_hover)
+        };
+        looks = looks.child(b.on_press(move |s: &mut Ui| s.st.update(|c| c.appearance = name.to_string())));
+    }
+    let app = group(
+        p,
+        "app",
+        "settings",
+        t("App"),
+        "",
+        None,
+        vec![
+            switch_row(
+                p,
+                "set-autostart",
+                t("Start with the computer"),
+                t("Starts in the background, without a window."),
+                c.autostart,
+                |s: &mut Ui| {
+                    let on = !s.st.config.borrow().autostart;
+                    crate::app::set_autostart(&s.st, on);
+                },
+            ),
+            tray_row,
+            mono_row,
+            widgets::setting(p, "set-appearance", None, t("Appearance"), "", looks),
+            link_row(p, "set-welcome", t("Show the welcome again"), "", None, |s: &mut Ui, _| {
+                s.open_dialog(Dialog::Welcome(super::onboarding::Welcome::new(0)))
+            }),
+            link_row(
+                p,
+                "set-tips",
+                t("Show the tips again"),
+                t("They show when you open a page"),
+                None,
+                |s: &mut Ui, _| {
+                    s.st.update(|c| c.tours.clear());
+                    s.toast(t("The tips show again on each page"));
+                },
+            ),
+            link_row(p, "set-about", t("About Voicenux"), "", None, |s: &mut Ui, _| s.open_dialog(Dialog::About)),
+        ],
+    );
+    let more = group(
+        p,
+        "more",
+        "sliders-horizontal",
+        t("Advanced"),
+        "",
+        None,
+        vec![link_row(
+            p,
+            "set-advanced",
+            t("Advanced settings"),
+            t("For tinkerers: everything else you can set, and experiments."),
+            None,
+            |s: &mut Ui, _| s.goto(Page::Advanced),
+        )],
+    );
+
+    let mut body = col().w_full().max_w(780.0).gap(30.0);
+    // The groups come in one after the other when the page opens.
+    for (i, g) in [mic, virt, hear, keys, apis, perf, ai, speech, app, more].into_iter().enumerate() {
+        body = body.child(
+            g.transition(Transition::offset(0.0, 18.0).combined(Transition::opacity()))
+                .transition_motion(motion::GLIDE, motion::SNAP_EXIT)
+                .enter_delay((i as f32 * 0.04).min(0.2)),
+        );
+    }
+    col()
+        .key("settings-page")
+        .w_full()
+        .h_full()
+        .child(
+            row()
+                .key("set-tools")
+                .h(64.0)
+                .px(24.0)
+                .center_y()
+                .child(text(t("Settings").to_string()).font(ty::TITLE).color(p.text))
+                .child(el().grow(1.0).h_full().window_drag()),
+        )
+        .child(
+            col()
+                .key("settings-scroll")
+                .grow(1.0)
+                .min_h(0.0)
+                .w_full()
+                .scroll(ScrollSpec::default())
+                .scroll_edge_fade(16.0)
+                .px(24.0)
+                .pt(6.0)
+                .pb(36.0)
+                .items_center()
+                .child(body),
+        )
+}
+
+/// Other apps on this computer, like a Stream Deck plugin, may control Voicenux. See `src/api.rs`.
+fn api_group(s: &Ui, p: &Pal, c: &crate::config::Config) -> El {
+    let status = s.st.api.borrow().clone();
+    let mut rows = vec![switch_row(
+        p,
+        "set-api",
+        t("Let other apps control Voicenux"),
+        t("Only apps on this computer. Web pages can not use it."),
+        c.api,
+        |s: &mut Ui| {
+            let on = !s.st.config.borrow().api;
+            s.st.update(|c| c.api = on);
+        },
+    )];
+    if c.api {
+        rows.push(switch_row(
+            p,
+            "set-api-ask",
+            t("Only apps you allow"),
+            t("Voicenux asks the first time an app wants to control it."),
+            c.api_ask,
+            |s: &mut Ui| {
+                let on = !s.st.config.borrow().api_ask;
+                s.st.update(|c| c.api_ask = on);
+            },
+        ));
+        if c.api_ask {
+            let sub = match c.api_apps.len() {
+                0 => t("None yet").to_string(),
+                n => fill(t("Apps: {}"), &[&n.to_string()]),
+            };
+            rows.push(widgets::setting(p, "set-api-apps", None, t("Allowed apps"), &sub, el()));
+            for (i, app) in c.api_apps.iter().enumerate() {
+                let key = app.key.clone();
+                rows.push(
+                    widgets::setting(
+                        p,
+                        format!("set-api-app-{i}"),
+                        Some("plug"),
+                        &app.name,
+                        &app.key,
+                        widgets::icon_button(p, format!("set-api-take-{i}"), "trash-2", t("Take back")).on_press(
+                            move |s: &mut Ui| {
+                                let key = key.clone();
+                                s.st.update(|c| c.api_apps.retain(|a| a.key != key));
+                            },
+                        ),
+                    )
+                    .pl(28.0),
+                );
+            }
+        }
+    }
+    if status.running || status.error.is_some() {
+        let address = format!("ws://127.0.0.1:{0}   http://127.0.0.1:{0}/api", crate::api::PORT);
+        rows.push(match &status.error {
+            Some(e) => widgets::setting(
+                p,
+                "set-api-status",
+                None,
+                t("Could not start"),
+                &fill(t("Port {} is taken, maybe by another Voicenux. {}"), &[&crate::api::PORT.to_string(), e]),
+                el(),
+            ),
+            None => widgets::setting(
+                p,
+                "set-api-status",
+                None,
+                t("Address"),
+                &address,
+                row()
+                    .gap(8.0)
+                    .center_y()
+                    .child(
+                        text(match status.clients {
+                            0 => t("No app connected").to_string(),
+                            n => fill(t("Apps connected: {}"), &[&n.to_string()]),
+                        })
+                        .font(ty::SMALL)
+                        .color(p.dim),
+                    )
+                    .child(widgets::icon_button(p, "set-api-copy", "copy", t("Copy")).on_press_tx(
+                        |s: &mut Ui, tx: &mut Tx| {
+                            tx.copy(format!("ws://127.0.0.1:{}", crate::api::PORT));
+                            s.toast(t("Copied"));
+                        },
+                    )),
+            ),
+        });
+    }
+    rows.push(link_row(
+        p,
+        "set-api-docs",
+        t("For plugin makers"),
+        t("All actions and events, on GitHub."),
+        None,
+        |_s: &mut Ui, tx: &mut Tx| {
+            let _ = tx.open_url("https://github.com/voicenux/voicenux/blob/main/API.md");
+        },
+    ));
+    group(
+        p,
+        "api",
+        "plug",
+        t("Other apps"),
+        t("Stream Deck plugins, for example for OpenDeck, and scripts can use your voices and sounds."),
+        None,
+        rows,
+    )
+}
+
+/// AI voices: on the processor or not, what the engine takes on disk, and a button to remove it.
+fn ai_group(s: &Ui, p: &Pal, c: &crate::config::Config) -> El {
+    let cpu = switch_row(
+        p,
+        "set-ai-cpu",
+        t("Run on the processor"),
+        t(
+            "For computers without a graphics card from NVIDIA, or from AMD since the RX 6000. Takes much of the processor and adds about half a second of delay.",
+        ),
+        c.ai_cpu,
+        |s: &mut Ui| {
+            let on = !s.st.config.borrow().ai_cpu;
+            crate::ai::set_cpu(on);
+            s.st.update(|c| c.ai_cpu = on);
+            // The voices turn usable or gray, and the engine may need another build.
+            s.st.notify(Change::Voices);
+        },
+    );
+    // Anything there counts for removing, also a build for the other setting.
+    let there = crate::ai::dir().join("ready").exists();
+    let sub = if !crate::ai::usable() {
+        t("This computer has no graphics card the AI voices can use. Turn on Run on the processor above.").to_string()
+    } else if !there {
+        t("Not installed. It comes with the first AI voice you pick.").to_string()
+    } else {
+        let size = *s.settings.ai_size.lock().unwrap_or_else(|e| e.into_inner());
+        match size {
+            Some(n) => fill(t("Installed, it takes {} on disk."), &[&gigabytes(n)]),
+            None => {
+                if !s.settings.ai_counting.replace(true) {
+                    let out = s.settings.ai_size.clone();
+                    std::thread::spawn(move || {
+                        *out.lock().unwrap_or_else(|e| e.into_inner()) = Some(crate::ai::install::size());
+                        crate::exec::wake();
+                    });
+                }
+                t("Installed").to_string()
+            }
+        }
+    };
+    let remove = there.then(|| {
+        widgets::button(p, "set-ai-remove", None, t("Remove"), Kind::Danger).h(32.0).on_press(|s: &mut Ui| {
+            s.open_dialog(Dialog::Confirm(Confirm {
+                title: t("Remove the AI engine?").to_string(),
+                text: t("All AI voices go with it. They download again when you pick one.").to_string(),
+                yes: t("Remove").to_string(),
+                run: std::rc::Rc::new(|s: &mut Ui| {
+                    // The voice in use goes back to a normal one, so nothing falls silent.
+                    let current = s.st.current();
+                    if crate::ai::model_of(&current.block_values()).is_some() {
+                        s.st.set_voice("baby");
+                    }
+                    if let Err(e) = crate::ai::install::remove() {
+                        log::warn!("remove AI: {e}");
+                    }
+                    *s.settings.ai_size.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                    s.settings.ai_counting.set(false);
+                    s.st.notify(Change::Voices);
+                }),
+            }))
+        })
+    });
+    let engine = widgets::setting(p, "set-ai-engine", None, t("AI engine"), &sub, remove.unwrap_or_else(el));
+    group(
+        p,
+        "ai",
+        "sparkles",
+        t("AI voices"),
+        t("Character voices made by AI, like SpongeBob or Darth Vader."),
+        None,
+        vec![cpu, engine],
+    )
+}
+
 /// The speech recognition: whether it is there, how far its download is, and buttons to download or
 /// remove it.
-fn speech_group() -> Group {
-    let group = Group::new(
+fn speech_group(p: &Pal) -> El {
+    let size = format!("{} MB", crate::speech::size() / 1_000_000);
+    let progress = crate::speech::progress();
+    let ready = progress.is_none() && crate::speech::ready();
+    let sub = match progress {
+        Some(f) => fill(t("Downloading, {} done"), &[&format!("{} %", (f * 100.0).round())]),
+        None if ready => fill(t("Downloaded, it takes {} on disk."), &[&size]),
+        None => fill(t("Not downloaded yet. It comes the first time you use it, {}."), &[&size]),
+    };
+    let control = match progress {
+        Some(f) => el()
+            .w(120.0)
+            .h(6.0)
+            .radius(3.0)
+            .fill(p.well)
+            .child(el().w_frac(f as f32).h_full().radius(3.0).fill(p.accent)),
+        None if ready => {
+            widgets::button(p, "set-speech-remove", None, t("Remove"), Kind::Danger).h(32.0).on_press(|s: &mut Ui| {
+                s.open_dialog(Dialog::Confirm(Confirm {
+                    title: t("Remove the speech recognition?").to_string(),
+                    text: t("It downloads again the first time you use it.").to_string(),
+                    yes: t("Remove").to_string(),
+                    run: std::rc::Rc::new(|_s: &mut Ui| {
+                        if let Err(e) = crate::speech::remove() {
+                            log::warn!("remove speech recognition: {e}");
+                        }
+                    }),
+                }))
+            })
+        }
+        None => widgets::button(p, "set-speech-get", Some("download"), t("Download"), Kind::Primary)
+            .h(32.0)
+            .on_press(|_s: &mut Ui| crate::speech::prepare()),
+    };
+    group(
+        p,
+        "speech",
         "mic-vocal",
         t("Speech recognition"),
         t(
             "Hears what you say, to find sounds in Find sounds and for apps like the Stream Deck plugin. It runs on your computer, nothing you say goes online.",
         ),
-    );
-    let row = adw::ActionRow::builder().title(t("Whisper by OpenAI")).build();
-    let bar = gtk::ProgressBar::new();
-    bar.set_valign(gtk::Align::Center);
-    bar.set_size_request(120, -1);
-    let download = gtk::Button::with_label(t("Download"));
-    download.add_css_class("suggested-action");
-    let remove = gtk::Button::with_label(t("Remove"));
-    remove.add_css_class("destructive-action");
-    for w in [download.upcast_ref::<gtk::Widget>(), bar.upcast_ref(), remove.upcast_ref()] {
-        w.set_valign(gtk::Align::Center);
-        row.add_suffix(w);
-    }
-    group.add(&row);
-    let size = format!("{} MB", crate::speech::size() / 1_000_000);
-    let refresh = {
-        let (row, bar, download, remove) = (row.clone(), bar.clone(), download.clone(), remove.clone());
-        move || {
-            let progress = crate::speech::progress();
-            let ready = progress.is_none() && crate::speech::ready();
-            bar.set_visible(progress.is_some());
-            download.set_visible(progress.is_none() && !ready);
-            remove.set_visible(ready);
-            row.set_subtitle(&match progress {
-                Some(p) => {
-                    bar.set_fraction(p);
-                    fill(t("Downloading, {} done"), &[&format!("{} %", (p * 100.0).round())])
-                }
-                None if ready => fill(t("Downloaded, it takes {} on disk."), &[&size]),
-                None => fill(t("Not downloaded yet. It comes the first time you use it, {}."), &[&size]),
-            });
-        }
-    };
-    refresh();
-    // The download may also start from an app. Looked at only while the page is in sight.
-    let timer: Rc<std::cell::RefCell<Option<glib::SourceId>>> = Rc::default();
-    row.connect_map({
-        let (timer, refresh) = (timer.clone(), refresh.clone());
-        move |_| {
-            let refresh = refresh.clone();
-            let id = glib::timeout_add_local(std::time::Duration::from_millis(400), move || {
-                refresh();
-                glib::ControlFlow::Continue
-            });
-            if let Some(old) = timer.replace(Some(id)) {
-                old.remove();
-            }
-        }
-    });
-    row.connect_unmap(move |_| {
-        if let Some(id) = timer.take() {
-            id.remove();
-        }
-    });
-    download.connect_clicked({
-        let refresh = refresh.clone();
-        move |_| {
-            crate::speech::prepare();
-            refresh();
-        }
-    });
-    remove.connect_clicked(move |b| {
-        let dialog = adw::AlertDialog::new(
-            Some(t("Remove the speech recognition?")),
-            Some(t("It downloads again the first time you use it.")),
-        );
-        dialog.add_response("cancel", t("Cancel"));
-        dialog.add_response("remove", t("Remove"));
-        dialog.set_response_appearance("remove", adw::ResponseAppearance::Destructive);
-        dialog.set_default_response(Some("cancel"));
-        let refresh = refresh.clone();
-        dialog.connect_response(None, move |_, r| {
-            if r == "remove" {
-                if let Err(e) = crate::speech::remove() {
-                    log::warn!("remove speech recognition: {e}");
-                }
-                refresh();
-            }
-        });
-        dialog.present(Some(b));
-    });
-    group
-}
-
-/// AI voices: on the processor or not, what the engine takes on disk, and a button to remove it.
-fn ai_group(st: &St) -> Group {
-    let group =
-        Group::new("sparkles", t("AI voices"), t("Character voices made by AI, like SpongeBob or Darth Vader."));
-    let cpu = adw::SwitchRow::builder()
-        .title(t("Run on the processor"))
-        .subtitle(t(
-            "For computers without a graphics card from NVIDIA, or from AMD since the RX 6000. Takes much of the processor and adds about half a second of delay.",
-        ))
-        .active(st.config.borrow().ai_cpu)
-        .build();
-    cpu.connect_active_notify({
-        let st = st.clone();
-        move |r| {
-            let on = r.is_active();
-            crate::ai::set_cpu(on);
-            st.update(|c| c.ai_cpu = on);
-            // The voices turn usable or gray, and the engine may need another build.
-            st.notify(Change::Voices);
-        }
-    });
-    group.add(&cpu);
-    let row = adw::ActionRow::builder().title(t("AI engine")).build();
-    let remove = gtk::Button::with_label(t("Remove"));
-    remove.add_css_class("destructive-action");
-    remove.set_valign(gtk::Align::Center);
-    row.add_suffix(&remove);
-    group.add(&row);
-    let round = Rc::new(std::cell::Cell::new(0u64));
-    let refresh: Rc<dyn Fn()> = Rc::new({
-        let (row, remove, round) = (row.clone(), remove.clone(), round.clone());
-        move || {
-            let ticket = round.get().wrapping_add(1);
-            round.set(ticket);
-            // Anything there counts for removing, also a build for the other setting.
-            let there = crate::ai::dir().join("ready").exists();
-            remove.set_visible(there);
-            if !crate::ai::usable() {
-                row.set_subtitle(t(
-                    "This computer has no graphics card the AI voices can use. Turn on Run on the processor above.",
-                ));
-                return;
-            }
-            if !there {
-                row.set_subtitle(t("Not installed. It comes with the first AI voice you pick."));
-                return;
-            }
-            row.set_subtitle(t("Installed"));
-            // Thousands of files: counted off the main thread.
-            let (tx, rx) = async_channel::bounded(1);
-            std::thread::spawn(move || {
-                let _ = tx.send_blocking(crate::ai::install::size());
-            });
-            let (row, round) = (row.clone(), round.clone());
-            gtk::glib::spawn_future_local(async move {
-                if let Ok(size) = rx.recv().await
-                    && round.get() == ticket
-                {
-                    row.set_subtitle(&fill(t("Installed, it takes {} on disk."), &[&gigabytes(size)]));
-                }
-            });
-        }
-    });
-    refresh();
-    remove.connect_clicked({
-        let (st, refresh) = (st.clone(), refresh.clone());
-        move |b| {
-            let dialog = adw::AlertDialog::new(
-                Some(t("Remove the AI engine?")),
-                Some(t("All AI voices go with it. They download again when you pick one.")),
-            );
-            dialog.add_response("cancel", t("Cancel"));
-            dialog.add_response("remove", t("Remove"));
-            dialog.set_response_appearance("remove", adw::ResponseAppearance::Destructive);
-            dialog.set_default_response(Some("cancel"));
-            let (st, refresh) = (st.clone(), refresh.clone());
-            dialog.connect_response(None, move |_, r| {
-                if r != "remove" {
-                    return;
-                }
-                // The voice in use goes back to a normal one, so nothing falls silent.
-                let current = st.current();
-                if crate::ai::model_of(&current.block_values()).is_some() {
-                    st.set_voice("baby");
-                }
-                if let Err(e) = crate::ai::install::remove() {
-                    log::warn!("remove AI: {e}");
-                }
-                refresh();
-                st.notify(Change::Voices);
-            });
-            dialog.present(Some(b));
-        }
-    });
-    st.subscribe(move |c| {
-        if matches!(c, Change::Voices) {
-            refresh();
-        }
-    });
-    group
-}
-
-/// Other apps on this computer, like a Stream Deck plugin, may control Voicenux. See `src/api.rs`.
-fn api_group(st: &St) -> Group {
-    let group = Group::new(
-        "plug",
-        t("Other apps"),
-        t("Stream Deck plugins, for example for OpenDeck, and scripts can use your voices and sounds."),
-    );
-    let on = adw::SwitchRow::builder()
-        .title(t("Let other apps control Voicenux"))
-        .subtitle(t("Only apps on this computer. Web pages can not use it."))
-        .active(st.config.borrow().api)
-        .build();
-    on.connect_active_notify({
-        let st = st.clone();
-        move |r| st.update(|c| c.api = r.is_active())
-    });
-    group.add(&on);
-    let ask = adw::SwitchRow::builder()
-        .title(t("Only apps you allow"))
-        .subtitle(t("Voicenux asks the first time an app wants to control it."))
-        .active(st.config.borrow().api_ask)
-        .build();
-    ask.connect_active_notify({
-        let st = st.clone();
-        move |r| st.update(|c| c.api_ask = r.is_active())
-    });
-    group.add(&ask);
-    let allowed = adw::ExpanderRow::builder().title(t("Allowed apps")).build();
-    group.add(&allowed);
-    for row in [ask.upcast_ref::<gtk::Widget>(), allowed.upcast_ref()] {
-        on.bind_property("active", row, "sensitive").sync_create().build();
-    }
-    let rows: Rc<std::cell::RefCell<Vec<adw::ActionRow>>> = Rc::default();
-    let sync_allowed = {
-        let (st, allowed) = (st.clone(), allowed.clone());
-        move || {
-            let apps = st.config.borrow().api_apps.clone();
-            allowed.set_visible(st.config.borrow().api_ask);
-            allowed.set_subtitle(&match apps.len() {
-                0 => t("None yet").to_string(),
-                n => fill(t("Apps: {}"), &[&n.to_string()]),
-            });
-            allowed.set_enable_expansion(!apps.is_empty());
-            for r in rows.borrow_mut().drain(..) {
-                allowed.remove(&r);
-            }
-            for app in apps {
-                let row = adw::ActionRow::builder()
-                    .title(&app.name)
-                    .subtitle(&app.key)
-                    .subtitle_lines(2)
-                    .use_markup(false)
-                    .build();
-                let remove = gtk::Button::from_icon_name("user-trash-symbolic");
-                remove.add_css_class("flat");
-                remove.set_valign(gtk::Align::Center);
-                remove.set_tooltip_text(Some(t("Take back")));
-                remove.connect_clicked({
-                    let st = st.clone();
-                    move |_| st.update(|c| c.api_apps.retain(|a| a.key != app.key))
-                });
-                row.add_suffix(&remove);
-                allowed.add_row(&row);
-                rows.borrow_mut().push(row);
-            }
-        }
-    };
-    sync_allowed();
-    let address = format!("ws://127.0.0.1:{0}   http://127.0.0.1:{0}/api", crate::api::PORT);
-    let status = adw::ActionRow::builder().subtitle_selectable(true).use_markup(false).build();
-    status.add_css_class("property");
-    let apps = label("", &["dim-label"]);
-    apps.set_valign(gtk::Align::Center);
-    status.add_suffix(&apps);
-    let copy = gtk::Button::from_icon_name("edit-copy-symbolic");
-    copy.set_valign(gtk::Align::Center);
-    copy.add_css_class("flat");
-    copy.set_tooltip_text(Some(t("Copy")));
-    copy.connect_clicked({
-        let (st, address) = (st.clone(), address.clone());
-        move |b| {
-            b.clipboard().set_text(address.split_whitespace().next().unwrap_or(""));
-            st.notify(Change::Notice(t("Copied").to_string()));
-        }
-    });
-    status.add_suffix(&copy);
-    group.add(&status);
-    let docs = adw::ActionRow::builder()
-        .title(t("For plugin makers"))
-        .subtitle(t("All actions and events, on GitHub."))
-        .activatable(true)
-        .build();
-    docs.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
-    docs.connect_activated(|r| {
-        let window = r.root().and_downcast::<gtk::Window>();
-        gtk::UriLauncher::new("https://github.com/voicenux/voicenux/blob/main/API.md").launch(
-            window.as_ref(),
-            None::<&gtk::gio::Cancellable>,
-            |_| {},
-        );
-    });
-    group.add(&docs);
-    let sync = {
-        let st = st.clone();
-        move || {
-            let s = st.api.borrow().clone();
-            status.set_visible(s.running || s.error.is_some());
-            copy.set_visible(s.running);
-            match &s.error {
-                Some(e) => {
-                    status.set_title(t("Could not start"));
-                    status.set_subtitle(&fill(
-                        t("Port {} is taken, maybe by another Voicenux. {}"),
-                        &[&crate::api::PORT.to_string(), e],
-                    ));
-                    apps.set_label("");
-                }
-                None => {
-                    status.set_title(t("Address"));
-                    status.set_subtitle(&address);
-                    apps.set_label(&match s.clients {
-                        0 => t("No app connected").to_string(),
-                        n => fill(t("Apps connected: {}"), &[&n.to_string()]),
-                    });
-                }
-            }
-        }
-    };
-    sync();
-    // The list only changes with the settings, and is built again then.
-    let shown = std::cell::RefCell::new(st.config.borrow().api_apps.clone());
-    st.subscribe({
-        let st = Rc::downgrade(st);
-        move |c| match c {
-            Change::Api => sync(),
-            Change::Settings => {
-                let Some(st) = st.upgrade() else { return };
-                let now = st.config.borrow().api_apps.clone();
-                if *shown.borrow() != now {
-                    shown.replace(now);
-                    sync_allowed();
-                } else {
-                    allowed.set_visible(st.config.borrow().api_ask);
-                }
-            }
-            _ => {}
-        }
-    });
-    group
-}
-
-/// Asks whether an app may control Voicenux, see `api::answer`. You have to pick: closing the
-/// window leaves the question for next time.
-pub fn ask_app(st: &St, window: &adw::ApplicationWindow, peer: &crate::api::Peer) {
-    let dialog = adw::AlertDialog::new(
         None,
-        Some(t(
-            "The app could change your voice and play sounds into your microphone. You can take it back in Settings, under Other apps.",
-        )),
-    );
-    if peer.name.is_empty() {
-        dialog.set_heading(Some(t("Allow an unknown app to control Voicenux?")));
-    } else {
-        // The name of the app stands out in the color of links.
-        let color = if adw::StyleManager::default().is_dark() { "#7fb0ff" } else { "#1d63d8" };
-        let name = format!("<span foreground=\"{color}\">{}</span>", glib::markup_escape_text(&peer.name));
-        dialog.set_heading_use_markup(true);
-        dialog.set_heading(Some(&fill(&glib::markup_escape_text(t("Allow {} to control Voicenux?")), &[&name])));
-    }
-    if !peer.key.is_empty() {
-        let extra = gtk::Box::new(gtk::Orientation::Vertical, 12);
-        let path = label(&peer.key, &["dim-label", "caption"]);
-        path.set_wrap(true);
-        path.set_wrap_mode(gtk::pango::WrapMode::WordChar);
-        extra.append(&path);
-        if std::path::Path::new(&peer.file).exists() {
-            // Small and quiet, the answer is what matters.
-            let open = gtk::Button::builder()
-                .child(&adw::ButtonContent::builder().icon_name("folder-open-symbolic").label(t("Open folder")).build())
-                .halign(gtk::Align::Center)
-                .css_classes(["flat", "caption", "dim-label", "vn-open-folder"])
-                .build();
-            open.connect_clicked({
-                let (window, file) = (window.clone(), peer.file.clone());
-                move |_| {
-                    // The folder in the default file manager. Asking org.freedesktop.FileManager1 to
-                    // show the file is slow, and can start another one, like GNOME Files on KDE.
-                    let Some(folder) = gtk::gio::File::for_path(&file).parent() else { return };
-                    gtk::FileLauncher::new(Some(&folder)).launch(Some(&window), None::<&gtk::gio::Cancellable>, |_| {});
-                }
-            });
-            extra.append(&open);
-            // The path can be copied. Then the button takes the focus, else the path would get it,
-            // and with it all its text would be selected.
-            path.set_selectable(true);
-            dialog.set_focus(Some(&open));
-        }
-        dialog.set_extra_child(Some(&extra));
-    }
-    dialog.add_response("deny", t("Do not allow"));
-    dialog.add_response("allow", t("Allow"));
-    dialog.set_response_appearance("allow", adw::ResponseAppearance::Suggested);
-    dialog.set_default_response(Some("allow"));
-    dialog.set_can_close(false);
-    let answered = Rc::new(std::cell::Cell::new(false));
-    dialog.connect_response(None, {
-        let (st, peer, answered) = (st.clone(), peer.clone(), answered.clone());
-        move |d, response| {
-            answered.set(true);
-            crate::api::answer(&st, &peer, Some(response == "allow"));
-            // The buttons close it the normal way, which `can_close` stops.
-            d.force_close();
-        }
-    });
-    dialog.connect_closed({
-        let (st, peer) = (st.clone(), peer.clone());
-        move |_| {
-            if !answered.get() {
-                crate::api::answer(&st, &peer, None);
-            }
-        }
-    });
-    dialog.present(Some(window));
-}
-
-/// About Voicenux: the logo, the version, links and who to thank.
-pub fn about_dialog() -> adw::Dialog {
-    let body = gtk::Box::new(gtk::Orientation::Vertical, 10);
-    body.set_margin_top(4);
-    body.set_margin_bottom(26);
-    body.set_margin_start(28);
-    body.set_margin_end(28);
-    let logo = super::logo(104);
-    logo.add_css_class("vn-about-logo");
-    body.append(&logo);
-    body.append(&label("Voicenux", &["vn-hero-title"]));
-    let version = label(env!("CARGO_PKG_VERSION"), &["vn-version", "numeric"]);
-    version.set_halign(gtk::Align::Center);
-    body.append(&version);
-    let about = label(t("Change your voice in real time, in any app. Made for Linux and PipeWire."), &["dim-label"]);
-    about.set_wrap(true);
-    about.set_justify(gtk::Justification::Center);
-    about.set_max_width_chars(40);
-    about.set_margin_top(4);
-    body.append(&about);
-    body.append(&label(&fill(t("Made by {}"), &["Felitendo"]), &["caption", "dim-label"]));
-
-    let links = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-    links.set_halign(gtk::Align::Center);
-    links.set_margin_top(10);
-    for (pic, text, url) in [
-        ("globe", t("Website"), "https://github.com/voicenux/voicenux"),
-        ("bug", t("Report a bug"), "https://github.com/voicenux/voicenux/issues"),
-        ("coffee", t("Buy me a coffee"), "https://ko-fi.com/felitendo"),
-    ] {
-        let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        row.append(&line_icon(pic, 18));
-        row.append(&label(text, &[]));
-        let b = gtk::Button::builder().child(&row).css_classes(["pill"]).tooltip_text(url).build();
-        b.connect_clicked(move |b| {
-            let window = b.root().and_downcast::<gtk::Window>();
-            gtk::UriLauncher::new(url).launch(window.as_ref(), None::<&gtk::gio::Cancellable>, |_| {});
-        });
-        links.append(&b);
-    }
-    body.append(&links);
-
-    let credits = gtk::Box::new(gtk::Orientation::Vertical, 6);
-    credits.add_css_class("vn-keys-card");
-    credits.set_margin_top(14);
-    for (title, names) in [
-        (t("Pictures"), vec!["Fluent Emoji by Microsoft (MIT)", "Lucide (ISC)"]),
-        (t("Thanks to"), vec!["Freeverb by Jezar at Dreampoint", "RNNoise by Xiph.Org", "Symphonia", "gtk-rs"]),
-    ] {
-        let head = label(title, &["heading"]);
-        head.set_xalign(0.0);
-        credits.append(&head);
-        let list = label(&names.join(" · "), &["dim-label"]);
-        list.set_xalign(0.0);
-        list.set_wrap(true);
-        credits.append(&list);
-    }
-    let license = label(&fill(t("Free software under the {} license."), &["BSD-3-Clause"]), &["caption", "dim-label"]);
-    license.set_xalign(0.0);
-    license.set_margin_top(4);
-    credits.append(&license);
-    body.append(&credits);
-
-    let view = adw::ToolbarView::new();
-    view.add_top_bar(&adw::HeaderBar::builder().show_title(false).build());
-    view.set_content(Some(&body));
-    adw::Dialog::builder().content_width(520).child(&view).build()
+        vec![widgets::setting(p, "set-speech", None, t("Whisper by OpenAI"), &sub, control)],
+    )
 }

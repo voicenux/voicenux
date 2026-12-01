@@ -6,9 +6,12 @@ mod app;
 mod audio;
 mod config;
 mod dsp;
+mod exec;
 mod i18n;
+mod instance;
 mod names;
 mod order;
+mod res;
 mod shortcuts;
 mod soundboard;
 mod speech;
@@ -17,24 +20,18 @@ mod tray;
 mod ui;
 mod voice;
 
-fn main() -> gtk::glib::ExitCode {
-    // GTK's Vulkan renderer misses about 6 % of frames on NVIDIA (measured at 180 Hz), GL almost
-    // none. Someone who sets GSK_RENDERER keeps their choice.
-    if std::env::var_os("GSK_RENDERER").is_none() && std::path::Path::new("/sys/module/nvidia").exists() {
-        // SAFETY: first thing in main, no other threads yet.
-        unsafe { std::env::set_var("GSK_RENDERER", "gl") };
-    }
+fn main() -> std::process::ExitCode {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
     let args: Vec<String> = std::env::args().skip(1).collect();
     // Commands that only read go without starting the app.
     match args.first().map(String::as_str) {
         Some("--help" | "-h" | "help") => {
             println!("{}", app::usage());
-            return gtk::glib::ExitCode::SUCCESS;
+            return std::process::ExitCode::SUCCESS;
         }
         Some("--version") => {
             println!("voicenux {}", env!("CARGO_PKG_VERSION"));
-            return gtk::glib::ExitCode::SUCCESS;
+            return std::process::ExitCode::SUCCESS;
         }
         Some("list") => {
             let mut voices = voice::builtin();
@@ -44,22 +41,22 @@ fn main() -> gtk::glib::ExitCode {
                 // Ignore a closed pipe, like `voicenux list | head`.
                 let _ = writeln!(out, "{:14} {}", v.id, i18n::t_dyn(&v.name));
             }
-            return gtk::glib::ExitCode::SUCCESS;
+            return std::process::ExitCode::SUCCESS;
         }
         Some("sounds") => {
             let mut out = std::io::stdout().lock();
             for s in soundboard::Library::load().sound {
                 let _ = writeln!(out, "{:14} {}", s.id, i18n::t_dyn(&s.name));
             }
-            return gtk::glib::ExitCode::SUCCESS;
+            return std::process::ExitCode::SUCCESS;
         }
         Some("--headless") => {
             headless(args.get(1).cloned().unwrap_or_else(|| "robot".into()), args.get(2).cloned());
-            return gtk::glib::ExitCode::SUCCESS;
+            return std::process::ExitCode::SUCCESS;
         }
         _ => {}
     }
-    app::run()
+    std::process::ExitCode::from(app::start(args) as u8)
 }
 
 /// Runs only the audio engine, without a window. For tests.

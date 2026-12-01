@@ -8,7 +8,6 @@ use std::rc::Rc;
 use ashpd::desktop::global_shortcuts::{BindShortcutsOptions, GlobalShortcuts, NewShortcut};
 use ashpd::desktop::{CreateSessionOptions, Session};
 use futures_util::StreamExt;
-use gtk::glib;
 
 use crate::i18n::{fill, t, t_dyn};
 use crate::state::{Change, St};
@@ -66,7 +65,7 @@ fn wanted(st: &St) -> Vec<NewShortcut> {
 pub fn start(st: &St, handle: &Handle, run: Rc<dyn Fn(&str)>) {
     let st = st.clone();
     let handle = handle.clone();
-    glib::spawn_future_local(async move {
+    crate::exec::spawn(async move {
         let _ = ashpd::register_host_app(crate::app::APP_ID.parse().unwrap()).await;
         let proxy = match GlobalShortcuts::new().await {
             Ok(p) => p,
@@ -95,7 +94,7 @@ pub fn start(st: &St, handle: &Handle, run: Rc<dyn Fn(&str)>) {
         };
         if let Ok(mut changed) = proxy.receive_shortcuts_changed().await {
             let (st, handle) = (st.clone(), handle.clone());
-            glib::spawn_future_local(async move {
+            crate::exec::spawn(async move {
                 while let Some(ev) = changed.next().await {
                     handle.borrow_mut().bound = ev
                         .shortcuts()
@@ -141,7 +140,7 @@ pub fn rebind(st: &St, handle: &Handle) {
     st.save_later();
     let st = st.clone();
     let handle = handle.clone();
-    glib::spawn_future_local(async move { bind(&st, &handle).await });
+    crate::exec::spawn(async move { bind(&st, &handle).await });
 }
 
 /// Opens the desktop's own shortcut settings when it has them, otherwise binds again.
@@ -151,36 +150,33 @@ pub fn configure(st: &St, handle: &Handle) {
         rebind(st, handle);
         return;
     }
-    glib::spawn_future_local(async move {
+    crate::exec::spawn(async move {
         if let Err(e) = portal.0.configure_shortcuts(&portal.1, None, Default::default()).await {
             log::warn!("cannot open the shortcut settings: {e}");
         }
     });
 }
 
-/// Turns a key press into the portal's trigger syntax, like "CTRL+ALT+v".
-pub fn trigger(key: gtk::gdk::Key, mods: gtk::gdk::ModifierType) -> Option<String> {
-    use gtk::gdk::ModifierType as M;
-    let name = key.to_lower().name()?.to_string();
-    if ["Control_L", "Control_R", "Alt_L", "Alt_R", "Shift_L", "Shift_R", "Super_L", "Super_R", "Meta_L", "Meta_R"]
-        .contains(&name.as_str())
-    {
+/// Turns a key press into the portal's trigger syntax, like "CTRL+ALT+v". `name` is the XKB
+/// name of the key, like "v", "F5" or "Right".
+pub fn trigger(name: &str, ctrl: bool, alt: bool, shift: bool, logo: bool) -> Option<String> {
+    if name.is_empty() {
         return None;
     }
     let mut parts = Vec::new();
-    if mods.contains(M::CONTROL_MASK) {
+    if ctrl {
         parts.push("CTRL".to_string());
     }
-    if mods.contains(M::ALT_MASK) {
+    if alt {
         parts.push("ALT".to_string());
     }
-    if mods.contains(M::SHIFT_MASK) {
+    if shift {
         parts.push("SHIFT".to_string());
     }
-    if mods.contains(M::SUPER_MASK) {
+    if logo {
         parts.push("LOGO".to_string());
     }
-    parts.push(name);
+    parts.push(name.to_string());
     Some(parts.join("+"))
 }
 

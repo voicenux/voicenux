@@ -1,15 +1,18 @@
 //! The list of keyboard shortcuts, opened with F1 or Ctrl+?.
 
-use adw::prelude::*;
+use rune::{El, col, row, text};
 
-use super::{label, line_icon};
+use super::Ui;
+use super::icons;
+use super::theme::{Pal, ty};
+use super::widgets;
 use crate::i18n::{t, t_dyn};
 
 /// A part of the list: its icon, its title, and its keys with what they do.
 type Section = (&'static str, &'static str, Vec<(&'static str, &'static str)>);
 
 /// The keys of the app, by where they work. A key like "Ctrl+T" shows as two key caps.
-fn sections() -> Vec<Section> {
+pub fn sections() -> Vec<Section> {
     vec![
         (
             "keyboard",
@@ -78,78 +81,50 @@ fn key_name(key: &str) -> String {
 }
 
 /// Keys as key caps: "+" joins keys pressed together, a space parts keys that do the same.
-/// Key names are English in the list and translated here, like "Ctrl" to "Strg".
-fn caps(keys: &str) -> gtk::Box {
-    let b = gtk::Box::new(gtk::Orientation::Horizontal, 4);
-    b.set_valign(gtk::Align::Center);
+fn caps(p: &Pal, keys: &str) -> El {
+    let mut r = row().gap(4.0).center_y();
     for (i, alt) in keys.split(' ').enumerate() {
-        if alt == "…" {
-            b.append(&label("…", &["dim-label"]));
-            continue;
-        }
         if i > 0 {
-            b.append(&gtk::Box::new(gtk::Orientation::Horizontal, 0));
+            r = r.child(text(" ").font(ty::SMALL));
         }
-        // A plus alone is the key itself.
-        let keys: Vec<&str> = if alt == "+" { vec!["+"] } else { alt.split('+').collect() };
-        for (j, key) in keys.into_iter().enumerate() {
+        for (j, k) in alt.split('+').enumerate() {
             if j > 0 {
-                b.append(&label("+", &["dim-label", "caption"]));
+                r = r.child(text("+").font(ty::SMALL).color(p.faint));
             }
-            b.append(&label(&key_name(key), &["vn-key", "vn-key-big"]));
+            r = r.child(widgets::keycap(p, &key_name(k)));
         }
     }
-    b
+    r
 }
 
-pub fn show(parent: &impl IsA<gtk::Widget>) {
-    // Two columns that each keep their own height: everywhere and voices on the left, the
-    // soundboard and trimming on the right.
-    let grid = gtk::Box::new(gtk::Orientation::Horizontal, 18);
-    grid.set_homogeneous(true);
-    let columns = [gtk::Box::new(gtk::Orientation::Vertical, 18), gtk::Box::new(gtk::Orientation::Vertical, 18)];
-    for c in &columns {
-        c.set_valign(gtk::Align::Start);
-        grid.append(c);
-    }
-    for (i, (pic, title, keys)) in sections().into_iter().enumerate() {
-        let card = gtk::Box::new(gtk::Orientation::Vertical, 7);
-        card.add_css_class("vn-keys-card");
-        let head = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-        head.append(&line_icon(pic, 20));
-        head.append(&label(title, &["vn-keys-title"]));
-        card.append(&head);
+pub fn view(_s: &Ui, p: &Pal) -> El {
+    let mut body = col().w_full().px(22.0).pb(22.0).gap(16.0);
+    for (icon, title, keys) in sections() {
+        let mut list = col().w_full().gap(2.0);
         for (k, what) in keys {
-            let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-            let text = label(what, &[]);
-            text.set_xalign(0.0);
-            text.set_hexpand(true);
-            text.set_wrap(true);
-            text.set_max_width_chars(26);
-            row.append(&text);
-            row.append(&caps(k));
-            card.append(&row);
+            list = list.child(
+                row()
+                    .w_full()
+                    .h(34.0)
+                    .gap(10.0)
+                    .center_y()
+                    .child(text(what).font(ty::BODY).color(p.text).grow(1.0).wrap())
+                    .child(caps(p, k)),
+            );
         }
-        columns[i / 2].append(&card);
+        body = body.child(
+            col()
+                .w_full()
+                .gap(6.0)
+                .child(
+                    row()
+                        .gap(8.0)
+                        .center_y()
+                        .child(icons::line(icon, 16.0, p.accent_text))
+                        .child(widgets::heading(p, title)),
+                )
+                .child(widgets::glass(p, 14.0).w_full().px(14.0).py(6.0).child(list)),
+        );
     }
-    let body = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    body.set_margin_top(6);
-    body.set_margin_bottom(22);
-    body.set_margin_start(22);
-    body.set_margin_end(22);
-    body.append(&grid);
-    let scroll = gtk::ScrolledWindow::builder()
-        .hscrollbar_policy(gtk::PolicyType::Never)
-        .propagate_natural_height(true)
-        .child(&body)
-        .build();
-    super::smooth_scroll(&scroll);
-
-    let header = adw::HeaderBar::new();
-    header.set_title_widget(Some(&adw::WindowTitle::new(t("Keyboard shortcuts"), "")));
-    let view = adw::ToolbarView::new();
-    view.add_top_bar(&header);
-    view.set_content(Some(&scroll));
-    let dialog = adw::Dialog::builder().content_width(900).child(&view).build();
-    dialog.present(Some(parent));
+    body
 }
