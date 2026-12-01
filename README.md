@@ -117,9 +117,9 @@ Tips on the first visit show what is where. Friends in Discord do not hear them?
 out sounds that are not speech: Voicenux shows you what to change there.
 
 <p align="center">
-  <img width="720" src="res/tips.png" alt="A tip on the soundboard: a bubble that says Right-click an empty spot points at a dashed spot after the last sound, with 2 of 4, Skip and Next">
+  <img width="720" src="res/tips.png" alt="A tip on the soundboard: a bubble that says Right-click an empty spot over the grid of sounds, which a blue ring marks, with 2 of 4, Skip and Next">
   <img width="720" src="res/trim.png" alt="Trim sound for Drum Roll: a blue frame over the waveform with a handle on each side from 0.40 s to 3.60 s, a time ruler in seconds under it, and Cancel and Save at the bottom right">
-  <img width="720" src="res/discord.png" alt="Sounds in Discord: a dialog that lists what to turn off in the voice settings of Discord, over the soundboard with a blue note at the top that says Discord may filter out your sounds, and How to fix">
+  <img width="720" src="res/discord.png" alt="Sounds in Discord: a dialog that lists what to turn off in the voice settings of Discord, over the soundboard with a yellow note at the top that says Discord may filter out your sounds, and How to fix">
 </p>
 
 </details>
@@ -141,7 +141,7 @@ drop it on Voicenux to add it.
 <summary>AI voices</summary>
 
 <p align="center">
-  <img width="720" src="res/ai-voices.png" alt="The voice page with the AI category picked: SpongeBob, Patrick, Squidward, Plankton, Darth Vader, Yoda, Optimus Prime, GLaDOS, Rick Sanchez and Homer Simpson, each with an AI badge and a download button">
+  <img width="720" src="res/ai-voices.png" alt="The voice page with the AI category picked: SpongeBob, Patrick, Squidward, Plankton, Darth Vader, Yoda, Optimus Prime, GLaDOS, Rick Sanchez and Homer Simpson, each with an AI badge and faded until it is downloaded">
 </p>
 
 Characters like SpongeBob, Darth Vader and GLaDOS, with an [RVC](https://github.com/RVC-Project/Retrieval-based-Voice-Conversion-WebUI)
@@ -174,7 +174,7 @@ same way, see [API.md](API.md). Voicenux asks before a new app may control it. Y
 in **Settings → Other apps**.
 
 <p align="center">
-  <img width="720" src="res/ask.png" alt="Allow Voicenux Plugin to control Voicenux?: a dialog with the path of the plugin, Open folder, and Do not allow or Allow">
+  <img width="720" src="res/ask.png" alt="Allow Voicenux Plugin to control Voicenux?: a dialog with a plug, the path of the plugin, and Do not allow or Allow">
 </p>
 
 </details>
