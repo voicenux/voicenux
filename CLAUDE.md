@@ -126,7 +126,7 @@
 - `voicenux --dialog keys|about|discord|trim:SOUND|find:WORDS|find-voices:WORDS|tour:PAGE:STEP|welcome:STEP`
   opens a dialog, the MyInstants or Hugging Face search or the tips of a page from one step on, in
   the running Voicenux, for screenshots.
-- Rune renders without a window: `voicenux --snap file.png --scene voices|soundboard|voicelab|settings|advanced|keys|about|discord|welcome|tips --size 1180x760 --at 1`
+- Rune renders without a window: `voicenux --snap file.png --scene voices|soundboard|voicelab|settings|advanced|keys|about|discord|welcome|tips|ask --size 1180x760 --at 1`
   (pictures decode in the first second). `--script file.json` clicks and types, `--tree` dumps
   the elements. It starts a `State` of its own: give it a private `HOME` and `XDG_*`, and no
   PipeWire (`unshare -rnmpf`), so it touches neither your config nor the real graph.

@@ -326,7 +326,14 @@ const SCENES: &[Scene] = &[
         open_dialog(s, "welcome:1");
     }),
     ("tips", |s| {
-        open_dialog(s, "tour:voices:1");
+        open_dialog(s, "tour:soundboard:2");
+    }),
+    ("ask", |s| {
+        // The OpenDeck plugin asks to control Voicenux, as on its first start.
+        let file = "/home/me/.config/opendeck/plugins/de.felitendo.voicenux.sdPlugin/bin/x86_64-unknown-linux-gnu/voicenux-plugin";
+        let name = fill(t("{} Plugin"), &["Voicenux"]);
+        let peer = crate::api::Peer { key: file.into(), name, file: file.into() };
+        s.open_dialog(crate::ui::dialogs::Dialog::ApiAsk(peer));
     }),
 ];
 
