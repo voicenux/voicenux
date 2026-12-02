@@ -285,16 +285,13 @@ fn device_row(s: &Ui, p: &Pal, inputs: bool) -> El {
             .map(|(name, label)| {
                 let on = *name == chosen;
                 let name = name.clone();
-                Item::new("check", label.clone(), move |s, _| {
+                Item::choice(label.clone(), on, move |s, _| {
                     let pick = name.clone();
                     s.st.update(|c| if inputs { c.input = pick } else { c.output = pick });
                 })
-                .checked(on)
             })
             .collect();
-        let mut m = widgets::Menu::new(At::Below(key.to_string()), items);
-        m.width = 380.0;
-        s.menu = Some(m);
+        widgets::open_menu(s, At::Below(key.to_string()), items);
     });
     widgets::setting(p, format!("{key}-row"), None, title, "", dd)
 }

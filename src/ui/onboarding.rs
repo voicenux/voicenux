@@ -83,16 +83,13 @@ pub fn view(s: &Ui, _cx: &mut Cx<Ui>, p: &Pal, w: &Welcome, key: &str) -> El {
                         .map(|(name, label)| {
                             let on = *name == chosen;
                             let name = name.clone();
-                            Item::new("check", label.clone(), move |s, _| {
+                            Item::choice(label.clone(), on, move |s, _| {
                                 let pick = name.clone();
                                 s.st.update(|c| c.input = pick);
                             })
-                            .checked(on)
                         })
                         .collect();
-                    let mut m = widgets::Menu::new(At::Below("welcome-mic".into()), items);
-                    m.width = 360.0;
-                    s.menu = Some(m);
+                    widgets::open_menu(s, At::Below("welcome-mic".into()), items);
                 }))
                 .child(el().mt(8.0).child(bottombar::level_meter(p, &s.meters.lit)))
         }

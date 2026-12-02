@@ -652,12 +652,11 @@ pub fn panel(s: &Ui, _cx: &mut Cx<Ui>, p: &Pal) -> El {
                 .iter()
                 .enumerate()
                 .map(|(i, (_, name))| {
-                    Item::new("check", t(name), move |s, _| {
+                    Item::choice(t(name), i == cur, move |s, _| {
                         s.sounds.find.sort = i;
                         s.st.config.borrow_mut().sound_sort = SORTS[i].0.into();
                         s.st.save_later();
                     })
-                    .checked(i == cur)
                 })
                 .collect();
             widgets::open_menu(s, At::Below("find-sort".into()), items);

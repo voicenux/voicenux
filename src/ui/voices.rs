@@ -856,7 +856,7 @@ pub fn param_row(
                     .enumerate()
                     .map(|(i, n)| {
                         let set = set.clone();
-                        Item::new("check", n.clone(), move |s, _| set(s, i as f32)).checked(i == value as usize)
+                        Item::choice(n.clone(), i == value as usize, move |s, _| set(s, i as f32))
                     })
                     .collect();
                 widgets::open_menu(s, At::Below(k2.clone()), items);

@@ -634,6 +634,11 @@ impl Item {
         }
     }
 
+    /// A choice of a list, like the options of a [`dropdown`]: a check marks the one that is on.
+    pub fn choice(label: impl Into<String>, on: bool, run: impl Fn(&mut Ui, &mut Tx) + 'static) -> Item {
+        Item::new("", label, run).checked(on)
+    }
+
     pub fn checked(self, on: bool) -> Item {
         match self {
             Item::Action { icon, label, danger, run, .. } => {
@@ -655,7 +660,8 @@ pub struct Menu {
 
 impl Menu {
     pub fn new(at: At, items: Vec<Item>) -> Menu {
-        Menu { at, items, width: 240.0, rect: Cell::new([0.0; 4]) }
+        let width = fit_width(&items);
+        Menu { at, items, width, rect: Cell::new([0.0; 4]) }
     }
 
     pub fn contains(&self, x: f32, y: f32) -> bool {
@@ -668,6 +674,23 @@ impl Menu {
     }
 }
 
+/// As wide as the longest line needs, within limits. Longer lines get cut.
+fn fit_width(items: &[Item]) -> f32 {
+    let widest = items
+        .iter()
+        .map(|i| match i {
+            Item::Action { icon, label, checked, .. } => {
+                let icon = if icon.is_empty() { 0.0 } else { 26.0 };
+                let check = if checked.is_some() { 25.0 } else { 0.0 };
+                icon + rune::text::advance(label, ty::LABEL).ceil() + check
+            }
+            Item::Separator => 0.0,
+        })
+        .fold(0.0, f32::max);
+    // The padding of the menu and of its lines, and a little room.
+    (widest + 12.0 + 20.0 + 4.0).clamp(180.0, 400.0)
+}
+
 /// Opens a menu under an element, or at a point.
 pub fn open_menu(s: &mut Ui, at: At, items: Vec<Item>) {
     s.menu = Some(Menu::new(at, items));
@@ -675,24 +698,25 @@ pub fn open_menu(s: &mut Ui, at: At, items: Vec<Item>) {
 
 pub fn menu_view(p: &Pal, cx: &mut Cx<Ui>, m: &Menu, size: (f32, f32)) -> El {
     let h = m.height();
-    let (mut x, mut y) = match &m.at {
-        At::Point(x, y) => (*x, *y),
+    // Under a button, at least as wide as it, like the list of a dropdown.
+    let (mut x, mut y, w) = match &m.at {
+        At::Point(x, y) => (*x, *y, m.width),
         At::Below(key) => match cx.window_layout(key.as_str()) {
-            Some([x, y, _, h]) => (x, y + h + 6.0),
-            None => (size.0 / 2.0, size.1 / 2.0),
+            Some([x, y, w, h]) => (x, y + h + 6.0, m.width.max(w)),
+            None => (size.0 / 2.0, size.1 / 2.0, m.width),
         },
     };
-    x = x.min(size.0 - m.width - 8.0).max(8.0);
+    x = x.min(size.0 - w - 8.0).max(8.0);
     if y + h > size.1 - 8.0 {
         y = (y - h - if matches!(m.at, At::Below(_)) { 50.0 } else { 0.0 }).max(8.0);
     }
-    m.rect.set([x, y, m.width, h]);
+    m.rect.set([x, y, w, h]);
     let mut c = col()
         .key("vn-menu")
         .role("menu")
         .focus_group()
         .absolute(x, y)
-        .w(m.width)
+        .w(w)
         .padding(6.0)
         .radius(14.0)
         .fill(p.popover)
@@ -721,8 +745,11 @@ pub fn menu_view(p: &Pal, cx: &mut Cx<Ui>, m: &Menu, size: (f32, f32)) -> El {
                     .center_y()
                     .radius(9.0)
                     .focus_highlight(p.card_hover)
-                    .hover_fill(p.card_hover)
-                    .child(icons::line(icon, 16.0, if *danger { p.danger } else { p.dim }).a11y_hidden())
+                    .hover_fill(p.card_hover);
+                if !icon.is_empty() {
+                    r = r.child(icons::line(icon, 16.0, if *danger { p.danger } else { p.dim }).a11y_hidden());
+                }
+                r = r
                     .child(text(label.clone()).font(ty::LABEL).color(fg).grow(1.0).truncate().a11y_hidden())
                     .on_press_tx(move |s: &mut Ui, tx: &mut Tx| {
                         s.menu = None;
