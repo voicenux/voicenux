@@ -4,7 +4,7 @@ use rune::{Color, Cx, El, ScrollSpec, TextEdit, Transition, Tx, col, el, row, te
 
 use super::board::{self, Shelf, Tile};
 use super::theme::{Pal, cat_color, motion, ty};
-use super::widgets::{self, At, Item, Kind};
+use super::widgets::{self, At, Bouncy, Item, Kind};
 use super::{Page, Ui, icons, keys, with_key};
 use crate::dsp::blocks::{self, Kind as PKind, ParamSpec};
 use crate::i18n::{fill, t, t_dyn};
@@ -356,7 +356,7 @@ fn card(s: &Ui, p: &Pal, v: &Voice, shown: &[String], first: bool) -> El {
         .gradient(color.alpha(if p.dark { 0.10 } else { 0.08 }), Color::TRANSPARENT)
         .border(1.0, p.line)
         .hover_fill(p.card_hover)
-        .press_scale(0.96)
+        .bouncy(0.96)
         .motion(motion::POP)
         .opacity(if ai_off { 0.5 } else { 1.0 });
     if !tip.trim().is_empty() {

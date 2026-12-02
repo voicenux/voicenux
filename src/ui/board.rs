@@ -6,7 +6,7 @@ use rune::shape::{LineCap, Shape};
 use rune::{Color, Drag, El, Phase, Transition, Tx, col, el, row, text};
 
 use super::theme::{Pal, motion, ty};
-use super::widgets::{self, At, Item, Kind};
+use super::widgets::{self, At, Bouncy, Item, Kind};
 use super::{Ui, icons};
 use crate::i18n::{fill, t};
 use crate::state::St;
@@ -419,7 +419,7 @@ pub fn folder_tile(
         .gap(6.0)
         .center()
         .hover_fill(p.card_hover)
-        .press_scale(0.96)
+        .bouncy(0.96)
         .motion(motion::POP)
         .child(art)
         .child(text(name.to_string()).font(ty::LABEL).color(p.text).truncate().max_w(128.0))

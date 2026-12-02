@@ -8,7 +8,7 @@ use std::time::Duration;
 use rune::{Color, Cx, El, Live, col, el, row, text};
 
 use super::theme::{Pal, ty};
-use super::widgets::{self, At, Item};
+use super::widgets::{self, At, Bouncy, Item};
 use super::{Ui, icons, with_key};
 use crate::i18n::{fill, t};
 
@@ -106,7 +106,7 @@ pub fn view(s: &Ui, _cx: &mut Cx<Ui>, p: &Pal, width: f32) -> El {
         .fill(if muted { p.danger.alpha(0.16) } else { p.card })
         .border(1.0, if muted { p.danger.alpha(0.4) } else { p.line })
         .hover_fill(p.card_hover)
-        .press_scale(0.92)
+        .bouncy(0.92)
         .child(
             icons::line(if muted { "mic-off" } else { "mic" }, 17.0, if muted { p.danger } else { p.dim })
                 .a11y_hidden(),

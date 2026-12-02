@@ -6,7 +6,7 @@ use rune::{Color, Cx, El, FileDialogOptions, Key, ScrollSpec, TextEdit, Transiti
 use super::board::{self, Shelf, Tile};
 use super::dialogs::Dialog;
 use super::theme::{Pal, motion, ty};
-use super::widgets::{self, At, Item, Kind};
+use super::widgets::{self, At, Bouncy, Item, Kind};
 use super::{Ui, find_sounds, icons, keys, with_key};
 use crate::i18n::{fill, t, t_dyn};
 use crate::soundboard::{PlayMode, Sound};
@@ -331,7 +331,7 @@ fn pad(s: &Ui, p: &Pal, x: &Sound, shown_ids: &[String], first: bool) -> El {
         .gradient(Color::WHITE.alpha(if p.dark { 0.03 } else { 0.2 }), Color::TRANSPARENT)
         .border(1.0, p.line)
         .hover_fill(p.card_hover)
-        .press_scale(0.95)
+        .bouncy(0.95)
         .motion(motion::POP)
         .hover_group();
     if playing {
@@ -525,7 +525,7 @@ fn deck(s: &Ui, cx: &mut Cx<Ui>, p: &Pal) -> El {
         .gap(6.0)
         .center_y()
         .radius(12.0)
-        .press_scale(0.96)
+        .bouncy(0.96)
         .child(icons::line("headphones", 16.0, if hear { Color::WHITE } else { p.dim }));
     hear_b = if hear {
         widgets::glow(hear_b.fill(p.accent).linear_gradient(widgets::GRAD_ANGLE, widgets::grad(p)), p, 0.6)
@@ -592,7 +592,7 @@ fn deck(s: &Ui, cx: &mut Cx<Ui>, p: &Pal) -> El {
         .gap(6.0)
         .center_y()
         .radius(12.0)
-        .press_scale(0.95)
+        .bouncy(0.95)
         .motion(motion::POP)
         .child(icons::line("square", 15.0, if any { Color::WHITE } else { p.faint }));
     if !narrow {

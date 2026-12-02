@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use rune::{Color, Cx, El, ScrollSpec, TextEdit, Transition, Tx, col, el, row, text, text_input};
 
 use super::theme::{Pal, motion, ty};
-use super::widgets::{self, At, Item};
+use super::widgets::{self, At, Bouncy, Item};
 use super::{Ui, icons};
 use crate::i18n::{fill, t};
 use crate::soundboard::online::{self, Found, Stats};
@@ -612,7 +612,7 @@ pub fn panel(s: &Ui, _cx: &mut Cx<Ui>, p: &Pal) -> El {
         .fill(if listening { p.danger.alpha(0.2) } else { p.card })
         .border(1.0, if listening { p.danger.alpha(0.6) } else { p.line })
         .hover_fill(p.card_hover)
-        .press_scale(0.92)
+        .bouncy(0.92)
         .child(if f.transcribing {
             widgets::spinner(p, 18.0)
         } else {
@@ -792,7 +792,7 @@ fn row_view(s: &Ui, p: &Pal, found: &Found) -> El {
         .size(34.0, 34.0)
         .radius(17.0)
         .center()
-        .press_scale(0.9)
+        .bouncy(0.9)
         .child(if adding {
             widgets::spinner(p, 16.0)
         } else {

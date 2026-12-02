@@ -161,6 +161,10 @@ pub mod motion {
     pub const LIFT: Spring = Spring::new(0.32, 0.25);
     /// The pictures in a folder jumping up, and its front tipping open: more bounce.
     pub const PEEK: Spring = Spring::new(0.36, 0.42);
+    /// A press: in fast, and out with one pop past the resting size, about three quarters as
+    /// far as it went in. One pop, not a wobble.
+    pub const PRESS_IN: Curve = Curve::Tween { duration: 0.08, easing: Easing::EASE_OUT };
+    pub const PRESS_OUT: Curve = Curve::Tween { duration: 0.4, easing: Easing::cubic(0.25, 3.2, 0.45, 1.0) };
     /// The wait between two cards of a grid coming in, and the longest wait.
     pub const STAGGER: f32 = 0.022;
     pub const STAGGER_MAX: f32 = 0.26;

@@ -7,7 +7,7 @@ use rune::{Cx, El, GrowthSpec, ScrollSpec, TextEdit, Tx, col, el, row, text, tex
 
 use super::dialogs::Dialog;
 use super::theme::{Pal, ty};
-use super::widgets;
+use super::widgets::{self, Bouncy};
 use super::{Ui, emoji, icons};
 use crate::i18n::t;
 
@@ -105,7 +105,7 @@ pub fn view(_s: &Ui, _cx: &mut Cx<Ui>, p: &Pal, pk: &Picker, key: &str) -> El {
                                     .radius(12.0)
                                     .center()
                                     .hover_fill(p.card_hover)
-                                    .press_scale(0.9)
+                                    .bouncy(0.9)
                                     .child(s.pics.view(id, 36.0))
                                     .on_press(move |s: &mut Ui| pick(s, id)),
                             );

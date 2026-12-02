@@ -4,7 +4,7 @@ use rune::{Cx, El, FileDialogOptions, ScrollSpec, TextEdit, Transition, Tx, col,
 
 use super::dialogs::Dialog;
 use super::theme::{Pal, motion, ty};
-use super::widgets::{self, At, Item, Kind};
+use super::widgets::{self, At, Bouncy, Item, Kind};
 use super::{Ui, icons, voices, with_key};
 use crate::dsp::blocks::{self, BLOCKS, Group};
 use crate::i18n::{fill, t, t_dyn};
@@ -232,7 +232,7 @@ fn list(s: &Ui, p: &Pal, mine: &[Voice], open: Option<&str>) -> El {
             .center_y()
             .radius(12.0)
             .motion(motion::POP)
-            .press_scale(0.97);
+            .bouncy(0.95);
         r = if on {
             r.paint_order(-1).child(
                 el().key("pill")
@@ -334,7 +334,7 @@ fn editor(s: &Ui, cx: &mut Cx<Ui>, p: &Pal, v: &Voice) -> El {
         .center()
         .fill(p.well)
         .hover_fill(p.card_hover)
-        .press_scale(0.95)
+        .bouncy(0.95)
         .child(s.pics.view(&v.icon, 64.0))
         .on_press(move |s: &mut Ui| {
             let id = id_pic.clone();
@@ -616,7 +616,7 @@ pub fn effects_view(s: &Ui, p: &Pal, id: &str, key: &str, max_h: f32) -> El {
                     .center_y()
                     .radius(12.0)
                     .hover_fill(p.card_hover)
-                    .press_scale(0.96)
+                    .bouncy(0.96)
                     .child(s.pics.view(spec.icon, 28.0))
                     .child(text(t_dyn(spec.name)).font(ty::LABEL).color(p.text).truncate())
                     .on_press(move |s: &mut Ui| {

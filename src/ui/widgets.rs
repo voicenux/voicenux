@@ -108,6 +108,20 @@ pub fn lift_pic(lifts: &Lifts, key: &str, pic: El) -> El {
     pic.live_scale(lifts.get(&format!("{key}/pic")).smooth(motion::LIFT))
 }
 
+/// A press that bounces: the element shrinks to `scale` while held and springs back past its
+/// size when let go. Put it where `.on_press` is.
+pub trait Bouncy {
+    fn bouncy(self, scale: f32) -> Self;
+}
+
+impl Bouncy for El {
+    fn bouncy(self, scale: f32) -> El {
+        self.press_scale(scale)
+            .press_motion(motion::PRESS_IN, motion::PRESS_OUT)
+            .motion_intent(rune::MotionIntent::OVERSHOOT)
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     /// A raised button.
@@ -137,7 +151,7 @@ pub fn button(p: &Pal, key: impl Into<String>, icon: Option<&str>, label: &str, 
         .gap(8.0)
         .center()
         .radius(12.0)
-        .press_scale(0.97)
+        .bouncy(0.95)
         .motion(motion::SNAP);
     b = match kind {
         Kind::Primary => {
@@ -167,7 +181,7 @@ pub fn icon_button(p: &Pal, key: impl Into<String>, icon: &str, tip: &str) -> El
         .radius(17.0)
         .center()
         .hover_fill(p.card_hover)
-        .press_scale(0.92)
+        .bouncy(0.9)
         .child(icons::line(icon, 17.0, p.dim).a11y_hidden())
 }
 
@@ -186,7 +200,7 @@ pub fn pill(p: &Pal, key: impl Into<String>, icon: &str, label: &str, on: bool, 
         .gap(8.0)
         .center()
         .radius(20.0)
-        .press_scale(0.95)
+        .bouncy(0.93)
         .motion(motion::POP)
         .child(icons::line(icon, 16.0, fg).a11y_hidden())
         .child(text(label.to_string()).font(ty::BUTTON).color(fg).a11y_hidden());
@@ -212,7 +226,7 @@ pub fn chip(p: &Pal, key: impl Into<String>, label: &str, color: Color, on: bool
         .gap(7.0)
         .center()
         .radius(17.0)
-        .press_scale(0.95)
+        .bouncy(0.93)
         .motion(motion::POP);
     if on {
         // Painted first, so the labels it passes stay on top while it glides.
@@ -260,7 +274,7 @@ pub fn switch(p: &Pal, key: impl Into<String>, on: bool, label: &str) -> El {
         .focusable(true)
         .size(45.0, 26.0)
         .radius(13.0)
-        .press_scale(0.93)
+        .bouncy(0.9)
         .motion(motion::POP)
         .child(knob);
     if on { track.fill(p.accent).linear_gradient(GRAD_ANGLE, grad(p)) } else { track.fill(p.well).border(1.0, p.line) }

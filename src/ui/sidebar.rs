@@ -3,6 +3,7 @@
 use rune::{Color, Cx, El, Side, Transition, col, el, row, text};
 
 use super::theme::{Pal, motion, ty};
+use super::widgets::Bouncy;
 use super::{PAGES, Page, Ui, icons, pics, widgets};
 use crate::i18n::{t, t_dyn};
 
@@ -38,7 +39,7 @@ pub fn view(s: &Ui, _cx: &mut Cx<Ui>, p: &Pal) -> El {
             .center_y()
             .radius(14.0)
             .motion(motion::POP)
-            .press_scale(0.97);
+            .bouncy(0.95);
         if on {
             // The highlight glides from the page you left to this one, under the other tabs.
             item = item.paint_order(-1).child(
@@ -119,7 +120,7 @@ fn now_card(s: &Ui, p: &Pal) -> El {
         .fill(p.card)
         .border(1.0, p.line)
         .hover_fill(p.card_hover)
-        .press_scale(0.97)
+        .bouncy(0.95)
         .child(
             el().size(48.0, 48.0)
                 .radius(14.0)
