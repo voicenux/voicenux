@@ -376,6 +376,19 @@ pub fn slider(
         })
 }
 
+/// Which way the wheel moves a slider: 1 up or right, -1 down or left, 0 neither. Rune's
+/// deltas follow the content, so turning the wheel down gives a negative `dy`.
+pub fn wheel_dir(e: &rune::WheelEvent) -> f32 {
+    let d = if e.dy != 0.0 { e.dy } else { -e.dx };
+    if d > 0.0 {
+        1.0
+    } else if d < 0.0 {
+        -1.0
+    } else {
+        0.0
+    }
+}
+
 /// A small key cap, like "Ctrl".
 pub fn keycap(p: &Pal, label: &str) -> El {
     el().h(20.0)

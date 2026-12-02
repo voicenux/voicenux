@@ -894,7 +894,10 @@ pub fn param_row(
                 if !s.st.config.borrow().wheel_sliders || e.precise {
                     return false;
                 }
-                let dir = if e.dy < 0.0 || e.dx > 0.0 { 1.0 } else { -1.0 };
+                let dir = widgets::wheel_dir(&e);
+                if dir == 0.0 {
+                    return false;
+                }
                 wheel_set(s, blocks::wheel_notch(ps, value, dir, was));
                 true
             });

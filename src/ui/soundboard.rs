@@ -649,7 +649,10 @@ pub fn volume_slider(
         if !s.st.config.borrow().wheel_sliders || e.precise {
             return false;
         }
-        let dir = if e.dy < 0.0 || e.dx > 0.0 { 0.05 } else { -0.05 };
+        let dir = widgets::wheel_dir(&e) * 0.05;
+        if dir == 0.0 {
+            return false;
+        }
         set(s, ((value + dir) * 20.0).round() / 20.0);
         true
     });

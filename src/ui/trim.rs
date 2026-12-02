@@ -667,11 +667,13 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>, p: &Pal, tr: &Trim, key: &str, size: (f32, 
             let (_, span) = tr.view;
             if e.mods.ctrl {
                 let at = tr.t(e.x);
+                // Up zooms in. Rune's deltas follow the content: up is a positive `dy`.
                 let steps = if e.precise { e.dy / 40.0 } else { e.dy / 20.0 };
-                tr.zoom(1.25f32.powf(-steps), at);
+                tr.zoom(1.25f32.powf(steps), at);
             } else {
                 let per = span / (tr.width.get() - 2.0 * HANDLE).max(1.0);
-                let d = if e.dx != 0.0 { e.dx } else { e.dy };
+                // Down or right goes on in the sound, so the content moves the other way.
+                let d = -(if e.dx != 0.0 { e.dx } else { e.dy });
                 tr.pan(if e.precise { d * per } else { d * span * 0.005 });
             }
             true

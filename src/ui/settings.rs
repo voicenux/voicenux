@@ -188,7 +188,10 @@ fn scale_row(
         if !s.st.config.borrow().wheel_sliders || e.precise {
             return false;
         }
-        let dir = if e.dy < 0.0 || e.dx > 0.0 { step } else { -step };
+        let dir = widgets::wheel_dir(&e) * step;
+        if dir == 0.0 {
+            return false;
+        }
         set2(s, snap(value + dir));
         true
     });
