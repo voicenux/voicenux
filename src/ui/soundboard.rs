@@ -509,7 +509,7 @@ fn deck(s: &Ui, cx: &mut Cx<Ui>, p: &Pal) -> El {
         volume_slider(s, p, "deck-volume", c.sound_volume, 1.0, |s: &mut Ui, v: f32| {
             s.st.update(|c| c.sound_volume = v)
         })
-        .w(if tiny { 150.0 } else { 200.0 })
+        .w(if tiny { 160.0 } else { 210.0 })
         .help(tip.to_string()),
     );
     let hear = c.hear_sounds;
@@ -625,7 +625,7 @@ pub fn volume_slider(
         _ => "volume-2",
     };
     let notches: Vec<f32> = [0.5, 1.0, 1.5].iter().filter(|n| **n < max).map(|n| n / max).collect();
-    let set2 = set.clone();
+    let (set2, set3) = (set.clone(), set.clone());
     let slider = widgets::slider(
         p,
         key.to_string(),
@@ -653,13 +653,17 @@ pub fn volume_slider(
         set(s, ((value + dir) * 20.0).round() / 20.0);
         true
     });
-    row()
-        .key(format!("{key}-row"))
-        .gap(6.0)
-        .center_y()
-        .child(icons::line(speaker, 16.0, p.dim))
-        .child(slider)
-        .child(text(format!("{:.0} %", shown * 100.0)).font(ty::NUMBER).color(p.accent_text).w(48.0))
+    row().key(format!("{key}-row")).gap(6.0).center_y().child(icons::line(speaker, 16.0, p.dim)).child(slider).child(
+        super::settings::value_field(
+            s,
+            p,
+            key,
+            format!("{:.0} %", shown * 100.0),
+            format!("{:.0}", value * 100.0),
+            move |t| super::typed_number(t, &["%"]).map(|v| (v as f32 / 100.0).clamp(0.0, max)),
+            set3,
+        ),
+    )
 }
 
 /// A sound being edited: its name, picture, volume, cut and shortcut.
