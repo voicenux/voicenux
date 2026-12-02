@@ -133,7 +133,7 @@ impl Default for Config {
             shortcuts: BTreeMap::new(),
             shortcuts_on: false,
             close_to_tray: true,
-            tray_mono: false,
+            tray_mono: true,
             ai_cpu: false,
             autostart: false,
             appearance: "system".into(),
