@@ -2,6 +2,9 @@
 //! Tiles are picked with Ctrl+click and Shift+click, dragged to a new place or into a folder.
 //! Folders stay at the start and move among themselves.
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use rune::shape::{LineCap, Shape};
 use rune::{Color, Drag, El, Live, Phase, Transition, Tx, col, el, row, text};
 
@@ -289,39 +292,74 @@ pub fn draggable(tile: El, shelf: Shelf, what: Tile) -> El {
     })
 }
 
+/// Where to look around the pointer when it is in the gap between two tiles: left and right
+/// first, then above and below, then the corners. A bit further than the gap is wide.
+const NEAR: [(f32, f32); 8] = {
+    let g = 18.0;
+    [(-g, 0.0), (g, 0.0), (0.0, -g), (0.0, g), (-g, -g), (g, -g), (-g, g), (g, g)]
+};
+
+/// What a pick found: the tile and its rect.
+type Found = Option<(Tile, [f32; 4])>;
+
 /// Finds the tile under the pointer and where the drag would land on it. Only on the page:
-/// the dragged tile hangs above it, and a search of the whole window would find that.
+/// the dragged tile hangs above it, and a search of the whole window would find that. In the
+/// gap between tiles, where the mark of the landing is drawn, it takes the nearest tile.
 fn aim(shelf: Shelf, tx: &mut Tx, x: f32, y: f32) {
     let page = match shelf {
         Shelf::Voices => "vn-page-voices",
         Shelf::Sounds => "vn-page-soundboard",
     };
-    tx.element_at_in(page, x, y, move |s: &mut Ui, picked: Option<rune::Picked>, _tx: &mut Tx| {
-        let target = picked.and_then(|p| {
-            let tile = p.data::<Tile>()?.clone();
-            let [rx, _, rw, _] = p.rect();
-            let after = x > rx + rw / 2.0;
-            let dr = shelf.board_ref(s).drag.as_ref()?;
-            Some(match (tile, dr.folder.is_some()) {
-                (Tile::Up, false) => Target::Up,
-                (Tile::Folder(f), false) => Target::Into(f),
-                (Tile::Item(id), false) if !dr.ids.contains(&id) => Target::Next(id, after),
-                (Tile::Folder(f), true) if Some(&f) != dr.folder.as_ref() => Target::NextFolder(f, after),
-                _ => return None,
-            })
+    let found: Rc<RefCell<Vec<(usize, Found)>>> = Rc::default();
+    for (i, (ox, oy)) in std::iter::once((0.0, 0.0)).chain(NEAR).enumerate() {
+        let found = found.clone();
+        tx.element_at_in(page, x + ox, y + oy, move |s: &mut Ui, picked: Option<rune::Picked>, _tx: &mut Tx| {
+            let hit = picked.and_then(|p| Some((p.data::<Tile>()?.clone(), p.rect())));
+            found.borrow_mut().push((i, hit));
+            if found.borrow().len() <= NEAR.len() {
+                return;
+            }
+            let mut found = found.take();
+            found.sort_by_key(|f| f.0);
+            let target = shelf.board_ref(s).drag.as_ref().and_then(|dr| target_near(dr, x, &found));
+            set_target(s, shelf, target);
         });
-        let Some(dr) = &mut shelf.board(s).drag else { return };
-        let old = std::mem::replace(&mut dr.target, target.clone());
-        // The folder under the drag rises, and goes back when the drag moves on.
-        if let Some(Target::Into(f)) = &old
-            && target.as_ref() != old.as_ref()
-        {
-            s.lifts.set(&format!("folder-{f}"), 1.0);
-        }
-        if let Some(Target::Into(f)) = &target {
-            s.lifts.set(&format!("folder-{f}"), 1.07);
-        }
-    });
+    }
+}
+
+/// On a tile: that tile, or nothing when it cannot take the drag. In a gap: the first tile
+/// around that the drag can go next to.
+fn target_near(dr: &Dragging, x: f32, found: &[(usize, Found)]) -> Option<Target> {
+    if let Some((tile, rect)) = &found[0].1 {
+        return target_on(dr, tile, *rect, x, true);
+    }
+    found[1..].iter().find_map(|(_, f)| f.as_ref().and_then(|(tile, rect)| target_on(dr, tile, *rect, x, false)))
+}
+
+/// Where the drag lands on `tile`. Only `on` it, not next to it, does it go into a folder.
+fn target_on(dr: &Dragging, tile: &Tile, [rx, _, rw, _]: [f32; 4], x: f32, on: bool) -> Option<Target> {
+    let after = x > rx + rw / 2.0;
+    match (tile, dr.folder.as_ref()) {
+        (Tile::Up, None) if on => Some(Target::Up),
+        (Tile::Folder(f), None) if on => Some(Target::Into(f.clone())),
+        (Tile::Item(id), None) if !dr.ids.contains(id) => Some(Target::Next(id.clone(), after)),
+        (Tile::Folder(f), Some(moving)) if f != moving => Some(Target::NextFolder(f.clone(), after)),
+        _ => None,
+    }
+}
+
+fn set_target(s: &mut Ui, shelf: Shelf, target: Option<Target>) {
+    let Some(dr) = &mut shelf.board(s).drag else { return };
+    let old = std::mem::replace(&mut dr.target, target.clone());
+    // The folder under the drag rises, and goes back when the drag moves on.
+    if let Some(Target::Into(f)) = &old
+        && target.as_ref() != old.as_ref()
+    {
+        s.lifts.set(&format!("folder-{f}"), 1.0);
+    }
+    if let Some(Target::Into(f)) = &target {
+        s.lifts.set(&format!("folder-{f}"), 1.07);
+    }
 }
 
 /// The drop: the tiles move, and say so when it is not plain to see.
