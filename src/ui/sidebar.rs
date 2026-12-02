@@ -1,6 +1,6 @@
 //! The sidebar: the logo, the pages, and the voice you use at the bottom.
 
-use rune::{Color, Cx, El, Side, Transition, col, el, row, text};
+use rune::{Color, Cx, El, Transition, col, el, row, text};
 
 use super::theme::{Pal, motion, ty};
 use super::widgets::Bouncy;
@@ -31,7 +31,6 @@ pub fn view(s: &Ui, _cx: &mut Cx<Ui>, p: &Pal) -> El {
             .checked(on)
             .help(title.clone())
             .help_keys([t("Ctrl").to_string(), (i + 1).to_string()])
-            .help_side(Side::Right)
             .focusable(true)
             .h(54.0)
             .px(14.0)
