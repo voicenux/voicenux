@@ -706,6 +706,12 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
     if s.dropping {
         root = root.child(widgets::drop_mark(&p));
     }
+    // A dragged tile goes on top of everything, so it can leave its page, in window points.
+    root = root.children(match s.page {
+        Page::Voices => voices::ghost(s, &p),
+        Page::Soundboard => soundboard::ghost(s, &p),
+        _ => None,
+    });
     if let Some(tour) = &s.tour {
         root = root.child(tour::view(s, cx, &p, tour, size));
     }

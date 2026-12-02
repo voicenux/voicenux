@@ -3,7 +3,7 @@
 //! Folders stay at the start and move among themselves.
 
 use rune::shape::{LineCap, Shape};
-use rune::{Color, Drag, El, Phase, Transition, Tx, col, el, row, text};
+use rune::{Color, Drag, El, Live, Phase, Transition, Tx, col, el, row, text};
 
 use super::theme::{Pal, motion, ty};
 use super::widgets::{self, At, Bouncy, Item, Kind};
@@ -131,15 +131,21 @@ pub enum Target {
 }
 
 /// A drag of tiles, or of a folder.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Dragging {
     pub ids: Vec<String>,
+    /// The tile the pointer took: it goes in front, the other picks behind it.
+    pub grabbed: Option<String>,
     pub folder: Option<String>,
-    /// The picture under the pointer.
-    pub icon: String,
     /// Where the pointer is, in the window.
     pub x: f32,
     pub y: f32,
+    /// Where in the tile it was grabbed, and its size: the tile under the pointer hangs from
+    /// the same spot.
+    pub grab: [f32; 2],
+    pub size: [f32; 2],
+    /// The size of what hangs under the pointer: full when the drag starts, then it shrinks.
+    pub shrink: Live<f32>,
     pub target: Option<Target>,
 }
 
@@ -225,16 +231,21 @@ pub fn pick_click(s: &mut Ui, shelf: Shelf, id: &str, shown: &[String], tx: &mut
 }
 
 /// Makes a tile draggable: to a new place, into a folder, or out of one. Picked tiles go along.
-pub fn draggable(tile: El, shelf: Shelf, what: Tile, icon: String) -> El {
+pub fn draggable(tile: El, shelf: Shelf, what: Tile) -> El {
     tile.data(what.clone()).on_drag(move |s: &mut Ui, d: &mut Drag, tx: &mut Tx| {
         let [wx, wy] = d.window_point();
         match d.phase {
             Phase::Down => {}
             Phase::Move => {
-                if shelf.board_ref(s).drag.is_none() {
+                let fresh = shelf.board_ref(s).drag.is_none();
+                if fresh {
                     if d.dx.abs() + d.dy.abs() < 6.0 {
                         return;
                     }
+                    let grabbed = match &what {
+                        Tile::Item(id) => Some(id.clone()),
+                        _ => None,
+                    };
                     let (ids, folder) = match &what {
                         Tile::Item(id) => {
                             let b = shelf.board_ref(s);
@@ -244,13 +255,26 @@ pub fn draggable(tile: El, shelf: Shelf, what: Tile, icon: String) -> El {
                         Tile::Folder(name) => (Vec::new(), Some(name.clone())),
                         Tile::Up => return,
                     };
-                    shelf.board(s).drag =
-                        Some(Dragging { ids, folder, icon: icon.clone(), x: wx, y: wy, target: None });
+                    shelf.board(s).drag = Some(Dragging {
+                        ids,
+                        grabbed,
+                        folder,
+                        x: wx,
+                        y: wy,
+                        grab: [d.start_x, d.start_y],
+                        size: [d.w, d.h],
+                        shrink: Live::new(1.0),
+                        target: None,
+                    });
                 }
                 tx.instant();
                 if let Some(dr) = &mut shelf.board(s).drag {
                     dr.x = wx;
                     dr.y = wy;
+                    // It shows full the first frame, so it has a size to shrink from.
+                    if !fresh {
+                        dr.shrink.set(GHOST);
+                    }
                 }
                 aim(shelf, tx, wx, wy);
             }
@@ -265,9 +289,14 @@ pub fn draggable(tile: El, shelf: Shelf, what: Tile, icon: String) -> El {
     })
 }
 
-/// Finds the tile under the pointer and where the drag would land on it.
+/// Finds the tile under the pointer and where the drag would land on it. Only on the page:
+/// the dragged tile hangs above it, and a search of the whole window would find that.
 fn aim(shelf: Shelf, tx: &mut Tx, x: f32, y: f32) {
-    tx.element_at(x, y, move |s: &mut Ui, picked: Option<rune::Picked>, _tx: &mut Tx| {
+    let page = match shelf {
+        Shelf::Voices => "vn-page-voices",
+        Shelf::Sounds => "vn-page-soundboard",
+    };
+    tx.element_at_in(page, x, y, move |s: &mut Ui, picked: Option<rune::Picked>, _tx: &mut Tx| {
         let target = picked.and_then(|p| {
             let tile = p.data::<Tile>()?.clone();
             let [rx, _, rw, _] = p.rect();
@@ -334,25 +363,61 @@ fn land(s: &mut Ui, shelf: Shelf, dr: Dragging) {
     }
 }
 
-/// The picture under the pointer while dragging, with how many go.
-pub fn drag_ghost(s: &Ui, p: &Pal, dr: &Dragging) -> El {
+impl Dragging {
+    /// The grabbed tile first, then the other picks.
+    pub fn front_first(&self) -> impl Iterator<Item = &String> {
+        self.grabbed.iter().chain(self.ids.iter().filter(move |i| Some(*i) != self.grabbed.as_ref()))
+    }
+}
+
+/// How much a tile that is being dragged fades in its place.
+pub const DRAGGED: f32 = 0.35;
+/// How big it hangs under the pointer, so more of the grid shows.
+const GHOST: f32 = 0.6;
+
+/// What hangs under the pointer while dragging: the tile `face` itself, from where it was
+/// grabbed. It sits on top of the window, in window points. With more tiles, the next ones
+/// (`behind`, up to two) stack up behind it, and a badge says how many.
+pub fn drag_ghost(p: &Pal, dr: &Dragging, face: El, behind: Vec<El>) -> El {
+    let [w, h] = dr.size;
     let n = dr.ids.len();
     let mut ghost = el()
         .key("vn-ghost")
-        .absolute(dr.x - 36.0, dr.y - 36.0)
-        .size(72.0, 72.0)
+        .absolute(dr.x - dr.grab[0], dr.y - dr.grab[1])
+        .size(w, h)
+        .origin(dr.grab[0] / w.max(1.0), dr.grab[1] / h.max(1.0))
+        .live_scale(dr.shrink.smooth(motion::LIFT))
         .inert()
-        .a11y_hidden()
-        .scale(1.1)
-        .opacity(0.92)
-        .child(s.pics.view(if dr.folder.is_some() { "file-folder" } else { &dr.icon }, 72.0));
+        .a11y_hidden();
+    for (i, b) in behind.into_iter().take(2).enumerate().rev() {
+        let off = 9.0 * (i + 1) as f32;
+        ghost = ghost.child(
+            el().key(format!("behind-{i}"))
+                .absolute(off, off)
+                .size(w, h)
+                .radius(20.0)
+                .fill(p.bg)
+                .opacity(0.85 - 0.2 * i as f32)
+                .child(b),
+        );
+    }
+    ghost = ghost.child(
+        // On the color of the window: the tiles are glass, and what is under them would show.
+        el().key("face")
+            .absolute(0.0, 0.0)
+            .size(w, h)
+            .radius(20.0)
+            .fill(p.bg)
+            .box_shadow(rune::Shadow { y: 12.0, blur: 32.0, color: p.shadow, ..Default::default() })
+            .child(face),
+    );
     if n > 1 {
         ghost = ghost.child(
-            el().absolute(50.0, -4.0)
-                .h(24.0)
-                .min_w(24.0)
-                .px(6.0)
-                .radius(12.0)
+            el().absolute(w - 32.0, 6.0)
+                .h(26.0)
+                .min_w(26.0)
+                .px(7.0)
+                .radius(13.0)
                 .center()
                 .fill(p.accent)
                 .child(text(n.to_string()).font(ty::KEY).color(Color::WHITE)),
@@ -389,6 +454,23 @@ pub fn landing(p: &Pal, target: Option<&Target>, tile: &Tile) -> Option<El> {
 
 /// A folder tile: a glass folder with the pictures of the first three things in it.
 pub fn folder_tile(
+    s: &Ui,
+    p: &Pal,
+    shelf: Shelf,
+    name: &str,
+    inside: &[String],
+    size: (f32, f32),
+    icons_of: &[String],
+) -> El {
+    let mut face = folder_face(s, p, shelf, name, inside, size, icons_of);
+    if shelf.board_ref(s).drag.as_ref().is_some_and(|d| d.folder.as_deref() == Some(name)) {
+        face = face.opacity(DRAGGED);
+    }
+    draggable(face, shelf, Tile::Folder(name.to_string()))
+}
+
+/// A folder tile without its drag, also for what hangs under the pointer.
+pub fn folder_face(
     s: &Ui,
     p: &Pal,
     shelf: Shelf,
@@ -435,7 +517,7 @@ pub fn folder_tile(
         folder_menu(s, shelf, &n, At::Point(press.x, press.y));
     });
     let n = name.to_string();
-    let card = widgets::lift_with(&s.lifts, &key, card, move |s: &mut Ui, on: bool| {
+    widgets::lift_with(&s.lifts, &key, card, move |s: &mut Ui, on: bool| {
         let b = shelf.board(s);
         let was = b.hover.clone();
         if on {
@@ -444,8 +526,7 @@ pub fn folder_tile(
             b.hover = None;
         }
         b.hover != was
-    });
-    draggable(card, shelf, tile, "file-folder".into())
+    })
 }
 
 /// How far a folder's front is open: shut, a little under the pointer, wide with a tile over it.

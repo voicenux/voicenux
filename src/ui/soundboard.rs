@@ -102,12 +102,8 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>, p: &Pal) -> El {
     let cols = cx.layout_size("sound-grid").map_or(4, |[w, _]| ((w + 16.0) / 152.0) as usize);
     let mut count = 0;
     if top {
-        let all = st.sounds_shown();
         for name in st.library.borrow().folders.iter() {
-            let inside: Vec<String> =
-                all.iter().filter(|x| x.folder.as_deref() == Some(name)).map(|x| x.id.clone()).collect();
-            let icons_of: Vec<String> =
-                all.iter().filter(|x| x.folder.as_deref() == Some(name)).take(3).map(|x| x.icon.clone()).collect();
+            let (inside, icons_of) = folder_contents(st, name);
             grid = grid.child(
                 board::folder_tile(s, p, Shelf::Sounds, name, &inside, (0.0, 152.0), &icons_of)
                     .w_full()
@@ -200,11 +196,7 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>, p: &Pal) -> El {
     if s.sounds.find_open {
         content = content.child(find_sounds::panel(s, cx, p));
     }
-    let mut page = col().key("sounds-page").w_full().h_full().child(header(s, p)).child(content);
-    if let Some(dr) = &s.sounds.board.drag {
-        page = page.child(board::drag_ghost(s, p, dr));
-    }
-    page
+    col().key("sounds-page").w_full().h_full().child(header(s, p)).child(content)
 }
 
 fn header(s: &Ui, p: &Pal) -> El {
@@ -288,7 +280,39 @@ const BEAT: &[rune::Beat] = &[
     rune::Beat::new(1.1).opacity(0.35).easing(rune::Easing::EASE_IN_OUT),
 ];
 
+/// A sound pad in the grid, which you can drag. While dragged, it fades in its place.
 fn pad(s: &Ui, p: &Pal, x: &Sound, shown_ids: &[String], first: bool) -> El {
+    let mut c = face(s, p, x, shown_ids, first);
+    if s.sounds.board.drag.as_ref().is_some_and(|d| d.ids.contains(&x.id)) {
+        c = c.opacity(board::DRAGGED);
+    }
+    board::draggable(c, Shelf::Sounds, Tile::Item(x.id.clone()))
+}
+
+/// The pads under the pointer while dragging, on top of the window.
+pub fn ghost(s: &Ui, p: &Pal) -> Option<El> {
+    let dr = s.sounds.board.drag.as_ref()?;
+    let face_of = |id: &String| s.st.sound(id).map(|x| face(s, p, &x, &[], false));
+    let front = match &dr.folder {
+        Some(name) => {
+            let (inside, icons_of) = folder_contents(&s.st, name);
+            board::folder_face(s, p, Shelf::Sounds, name, &inside, (0.0, dr.size[1]), &icons_of).w_full()
+        }
+        None => face_of(dr.front_first().next()?)?,
+    };
+    let behind = dr.front_first().skip(1).take(2).filter_map(face_of).collect();
+    Some(board::drag_ghost(p, dr, front, behind))
+}
+
+/// The sounds in a folder, and the pictures of the first three.
+fn folder_contents(st: &St, name: &str) -> (Vec<String>, Vec<String>) {
+    let all = st.sounds_shown();
+    let inside: Vec<&Sound> = all.iter().filter(|x| x.folder.as_deref() == Some(name)).collect();
+    (inside.iter().map(|x| x.id.clone()).collect(), inside.iter().take(3).map(|x| x.icon.clone()).collect())
+}
+
+/// A sound pad without its drag, also for what hangs under the pointer.
+fn face(s: &Ui, p: &Pal, x: &Sound, shown_ids: &[String], first: bool) -> El {
     let st = &s.st;
     let progress = s.playing.iter().find(|(id, _)| *id == x.id).map(|(_, f)| *f);
     let playing = progress.is_some();
@@ -432,7 +456,7 @@ fn pad(s: &Ui, p: &Pal, x: &Sound, shown_ids: &[String], first: bool) -> El {
         })
         .transition(motion::card())
         .transition_motion(motion::POP, motion::SNAP_EXIT);
-    board::draggable(widgets::lift(&s.lifts, &key, card), Shelf::Sounds, tile, x.icon.clone())
+    widgets::lift(&s.lifts, &key, card)
 }
 
 /// A right click on free space: things for the whole board.

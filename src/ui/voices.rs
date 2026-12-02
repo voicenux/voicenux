@@ -158,11 +158,8 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>, p: &Pal) -> El {
     let cols = cx.layout_size("voice-grid").map_or(4, |[w, _]| ((w + 16.0) / 140.0) as usize);
     let mut count = 0;
     if top {
-        let order = st.voices_shown();
         for name in st.config.borrow().voice_folders.iter() {
-            let inside: Vec<String> =
-                order.iter().filter(|id| st.voice_folder(id).as_deref() == Some(name)).cloned().collect();
-            let icons_of: Vec<String> = inside.iter().take(3).filter_map(|id| st.voice(id).map(|v| v.icon)).collect();
+            let (inside, icons_of) = folder_contents(st, name);
             grid = grid.child(
                 board::folder_tile(s, p, Shelf::Voices, name, &inside, (0.0, 156.0), &icons_of)
                     .w_full()
@@ -212,16 +209,12 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>, p: &Pal) -> El {
     if !s.voices.board.picks.is_empty() {
         left = left.child(picks_bar(s, p));
     }
-    let mut page = col()
+    col()
         .key("voices-page")
         .w_full()
         .h_full()
         .child(tools)
-        .child(row().w_full().grow(1.0).min_h(0.0).child(left).child(detail(s, cx, p)));
-    if let Some(dr) = &s.voices.board.drag {
-        page = page.child(board::drag_ghost(s, p, dr));
-    }
-    page
+        .child(row().w_full().grow(1.0).min_h(0.0).child(left).child(detail(s, cx, p)))
 }
 
 /// The tools at the top: search, random voice and Find AI voices.
@@ -315,8 +308,40 @@ fn chips(s: &Ui, p: &Pal) -> El {
     r
 }
 
-/// One voice card.
+/// A voice card in the grid, which you can drag. While dragged, it fades in its place.
 fn card(s: &Ui, p: &Pal, v: &Voice, shown: &[String], first: bool) -> El {
+    let mut c = face(s, p, v, shown, first);
+    if s.voices.board.drag.as_ref().is_some_and(|d| d.ids.contains(&v.id)) {
+        c = c.opacity(board::DRAGGED);
+    }
+    board::draggable(c, Shelf::Voices, Tile::Item(v.id.clone()))
+}
+
+/// The cards under the pointer while dragging, on top of the window.
+pub fn ghost(s: &Ui, p: &Pal) -> Option<El> {
+    let dr = s.voices.board.drag.as_ref()?;
+    let face_of = |id: &String| s.st.voice(id).map(|v| face(s, p, &v, &[], false));
+    let front = match &dr.folder {
+        Some(name) => {
+            let (inside, icons_of) = folder_contents(&s.st, name);
+            board::folder_face(s, p, Shelf::Voices, name, &inside, (0.0, dr.size[1]), &icons_of).w_full()
+        }
+        None => face_of(dr.front_first().next()?)?,
+    };
+    let behind = dr.front_first().skip(1).take(2).filter_map(face_of).collect();
+    Some(board::drag_ghost(p, dr, front, behind))
+}
+
+/// The voices in a folder, and the pictures of the first three.
+fn folder_contents(st: &St, name: &str) -> (Vec<String>, Vec<String>) {
+    let inside: Vec<String> =
+        st.voices_shown().into_iter().filter(|id| st.voice_folder(id).as_deref() == Some(name)).collect();
+    let icons_of = inside.iter().take(3).filter_map(|id| st.voice(id).map(|v| v.icon)).collect();
+    (inside, icons_of)
+}
+
+/// A voice card without its drag, also for what hangs under the pointer.
+fn face(s: &Ui, p: &Pal, v: &Voice, shown: &[String], first: bool) -> El {
     let st = &s.st;
     let c = st.config.borrow();
     let active = c.voice == v.id;
@@ -460,7 +485,7 @@ fn card(s: &Ui, p: &Pal, v: &Voice, shown: &[String], first: bool) -> El {
         })
         .transition(motion::card())
         .transition_motion(motion::POP, motion::SNAP_EXIT);
-    board::draggable(widgets::lift(&s.lifts, &key, card), Shelf::Voices, tile, v.icon.clone())
+    widgets::lift(&s.lifts, &key, card)
 }
 
 /// The right-click menu of a voice card.
