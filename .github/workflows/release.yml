@@ -195,9 +195,49 @@ jobs:
           path: dist/*.flatpak
           if-no-files-found: error
 
+  appimage:
+    name: AppImage
+    runs-on: ubuntu-latest
+    # An old system on purpose: the AppImage runs where glibc is as old or newer.
+    container: debian:bookworm
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - name: Install the build tools
+        run: |
+          apt-get update -qq
+          apt-get install -y --no-install-recommends \
+            ca-certificates curl git make clang libclang-dev pkg-config file zsync \
+            libxkbcommon-dev libwayland-dev libpipewire-0.3-dev
+
+      # The Rust of Debian 12 is too old for the code.
+      - name: Install Rust
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - uses: actions/checkout@v7
+
+      - name: Check the tag against Cargo.toml
+        run: packaging/check-version.sh "${{ github.ref_name }}"
+
+      - run: packaging/build-appimage.sh
+
+      # A container has no FUSE, so it unpacks itself to run.
+      - name: Run it
+        run: dist/voicenux-x86_64.AppImage --appimage-extract-and-run --version
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: appimage
+          path: |
+            dist/*.AppImage
+            dist/*.zsync
+          if-no-files-found: error
+
   publish:
     name: Release and repositories
-    needs: [deb, rpm, tarball, flatpak]
+    needs: [deb, rpm, tarball, flatpak, appimage]
     if: startsWith(github.ref, 'refs/tags/v') || inputs.dry_run
     runs-on: ubuntu-latest
     steps:
@@ -221,8 +261,10 @@ jobs:
             --title "$(.github/release-notes.sh --title "${{ github.ref_name }}")" \
             --notes-file notes.md \
             incoming/*.deb incoming/*.rpm incoming/*.tar.zst incoming/*.flatpak \
+            incoming/*.AppImage incoming/*.zsync \
           || gh release upload "${{ github.ref_name }}" \
-            incoming/*.deb incoming/*.rpm incoming/*.tar.zst incoming/*.flatpak --clobber
+            incoming/*.deb incoming/*.rpm incoming/*.tar.zst incoming/*.flatpak \
+            incoming/*.AppImage incoming/*.zsync --clobber
 
       - name: Install the repository tools
         run: |

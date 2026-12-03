@@ -8,7 +8,7 @@ description of the layout, and two descriptions drift.
 |---|---|
 | `deb/control`, `deb/copyright` | metadata for the Debian binary package |
 | `rpm/voicenux.spec` | the RPM spec |
-| `build-deb.sh`, `build-rpm.sh`, `build-tarball.sh`, `build-flatpak.sh` | build one package into `dist/` |
+| `build-deb.sh`, `build-rpm.sh`, `build-tarball.sh`, `build-flatpak.sh`, `build-appimage.sh` | build one package into `dist/` |
 | `flatpak/` | the Flatpak manifest |
 | `check-version.sh` | refuses a tag that disagrees with `Cargo.toml` |
 | `publish-repos.sh` | regenerates the APT and RPM repositories |
@@ -37,6 +37,15 @@ wants Rust apps, so the same manifest can go there. In the sandbox, autostart
 goes through the background portal. The API can not see which app connects
 from inside it, so there every app counts as unknown.
 
+The AppImage (`voicenux-x86_64.AppImage`) also has no version in its name. It
+holds the `make install` tree and no libraries: Voicenux links only glibc and
+PipeWire, and loads the libraries of the desktop (Wayland, X11, Vulkan,
+fontconfig) when it starts. PipeWire has to be the one of the computer anyway.
+So it is built on Debian 12 and runs where glibc is 2.36 or newer. The
+`.zsync` file next to it lets AppImage updaters like Gear Lever fetch only what
+changed. Autostart starts the AppImage file (`$APPIMAGE`), not the folder it
+unpacks to while it runs.
+
 ## Building one by hand
 
 ```bash
@@ -44,6 +53,7 @@ packaging/build-deb.sh      # in a Debian 13 container, with the -dev packages f
 packaging/build-rpm.sh      # in a Fedora container, with the -devel packages from the spec
 packaging/build-tarball.sh  # in an Arch container, with the packages from release.yml
 packaging/build-flatpak.sh  # anywhere with flatpak and flatpak-builder
+packaging/build-appimage.sh # in a Debian 12 container, with the packages from release.yml
 ```
 
 The first three take the version from `make version` unless one is passed as
@@ -56,9 +66,10 @@ the entry to `CHANGELOG.md` and the metainfo, commit, then
 `git tag vX.Y.Z && git push origin main vX.Y.Z`.
 
 The `release` workflow builds the packages in Debian, Ubuntu, Fedora and Arch
-containers and the Flatpak, installs each one and runs `voicenux --version`, refuses the tag
-if it disagrees with `Cargo.toml` or has no changelog entry, and attaches the
-packages to a GitHub release with the entry as its notes.
+containers, the Flatpak and the AppImage, installs each one and runs
+`voicenux --version`, refuses the tag if it disagrees with `Cargo.toml` or has
+no changelog entry, and attaches the packages to a GitHub release with the
+entry as its notes.
 
 ## The repositories
 

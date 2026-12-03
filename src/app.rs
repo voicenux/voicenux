@@ -553,7 +553,8 @@ fn write_autostart(on: bool) -> std::io::Result<()> {
         let _ = std::fs::remove_file(path);
         return Ok(());
     }
-    let exe = std::env::current_exe().ok();
+    // An AppImage runs from a folder that goes away when it quits: start the AppImage itself.
+    let exe = std::env::var_os("APPIMAGE").map(std::path::PathBuf::from).or_else(|| std::env::current_exe().ok());
     let exec = match &exe {
         Some(p) if !p.starts_with("/usr") => quote_exec(&p.display().to_string()),
         _ => "voicenux".to_string(),

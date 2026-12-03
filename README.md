@@ -66,6 +66,17 @@ curl -fsSLO https://github.com/voicenux/voicenux/releases/latest/download/voicen
 </details>
 
 <details>
+<summary><b>AppImage</b>, any distribution</summary>
+
+```bash
+curl -fsSLO https://github.com/voicenux/voicenux/releases/latest/download/voicenux-x86_64.AppImage && chmod +x voicenux-x86_64.AppImage && ./voicenux-x86_64.AppImage
+```
+
+Needs PipeWire, and a distribution as new as Debian 12 or Ubuntu 24.04, or newer. Gear Lever or AppImageLauncher put it in your app menu and keep it up to date.
+
+</details>
+
+<details>
 <summary>Build from source</summary>
 
 ```bash
