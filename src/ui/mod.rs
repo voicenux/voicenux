@@ -721,7 +721,7 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
     if let Some(c) = &s.confetti {
         root = root.child(tour::confetti(&p, c));
     }
-    root = root.child(widgets::toasts(&p, &s.toasts, size));
+    root = root.child(widgets::toasts(&p, &s.toasts));
     if let Some(m) = &s.menu {
         root = root.child(widgets::menu_view(&p, cx, m, size));
     }

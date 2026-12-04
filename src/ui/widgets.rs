@@ -568,8 +568,10 @@ pub fn drop_mark(p: &Pal) -> El {
 }
 
 /// The notes, at the bottom over the bar.
-pub fn toasts(p: &Pal, list: &[Toast], size: (f32, f32)) -> El {
-    let mut c = col().key("vn-toasts").gap(8.0).items_center();
+pub fn toasts(p: &Pal, list: &[Toast]) -> El {
+    // As wide as the window, so a new note comes straight up from below and does not ride
+    // along while the column grows from nothing.
+    let mut c = col().key("vn-toasts").w_full().gap(8.0).items_center();
     for toast in list {
         let id = toast.id;
         let mut r = row()
@@ -609,11 +611,7 @@ pub fn toasts(p: &Pal, list: &[Toast], size: (f32, f32)) -> El {
         );
         c = c.child(r);
     }
-    el().absolute(0.0, (size.1 - 92.0 - list.len() as f32 * 52.0).max(0.0))
-        .w_full()
-        .center()
-        .hover_passes_below()
-        .child(c)
+    el().pin(Some(0.0), None, Some(0.0), Some(100.0)).hover_passes_below().child(c)
 }
 
 /// Where a menu opens.
