@@ -27,6 +27,7 @@ pub mod voices;
 pub mod widgets;
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -168,6 +169,8 @@ pub struct Ui {
     pub geometry: Option<(f32, f32, bool)>,
     /// Sounds playing right now, with how far, from 0 to 1.
     pub playing: Vec<(String, f32)>,
+    /// The rings of the sounds that play, by id.
+    pub rings: HashMap<String, Vec<soundboard::Ring>>,
     /// The slider being dragged, and where it is, before the value lands.
     pub sliding: Option<(String, f32)>,
     /// Dark colors, as the view found last.
@@ -217,6 +220,7 @@ impl Ui {
             visible: true,
             geometry: None,
             playing: Vec::new(),
+            rings: HashMap::new(),
             sliding: None,
             dark: std::cell::Cell::new(true),
             typing_key: None,
@@ -463,13 +467,12 @@ pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
         let d = Duration::from_secs_f64(soonest.max(0.05));
         wake = Some(wake.map_or(d, |w| w.min(d)));
     }
-    // Sounds that play: their pads show how far, ten times a second while the window shows.
+    // Sounds that play: their rings run on their own, the view changes only when one starts,
+    // starts again or ends. Looked at ten times a second while the window shows.
     if s.visible {
         let playing = s.st.playing_progress();
-        if playing != s.playing {
-            s.playing = playing;
-            dirty = true;
-        }
+        dirty |= soundboard::follow_rings(s, &playing, clock);
+        s.playing = playing;
         let downloading = s.page == Page::Settings && crate::speech::progress().is_some();
         dirty |= downloading;
         if !s.playing.is_empty()

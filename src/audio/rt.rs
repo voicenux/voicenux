@@ -14,7 +14,7 @@ use crate::dsp::{BuildCtx, Ctx};
 use crate::soundboard::{RATE as SOUND_RATE, SoundData};
 
 const MAX: usize = 8192;
-const MAX_SOUNDS: usize = 32;
+pub const MAX_SOUNDS: usize = 32;
 
 /// A gain that glides over ~20 ms so switches never click.
 #[derive(Clone, Copy)]

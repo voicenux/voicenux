@@ -135,6 +135,10 @@ pub struct State {
     /// Sounds that decode on a thread of their own, to play when they are done.
     loading: RefCell<HashSet<String>>,
     sound_ids: RefCell<HashMap<String, u32>>,
+    /// How long each sound that was played lasts, in seconds, and how often it started, for
+    /// the progress on its pad.
+    lengths: RefCell<HashMap<String, f32>>,
+    starts: RefCell<HashMap<String, u32>>,
     /// Removed sounds and where they were, kept for Undo. Their files go when the note goes.
     trash: RefCell<Vec<GoneSound>>,
     /// Deleted voices of your own, kept for Undo while the note is up.
@@ -196,6 +200,8 @@ impl State {
             sounds: RefCell::default(),
             loading: RefCell::default(),
             sound_ids: RefCell::default(),
+            lengths: RefCell::default(),
+            starts: RefCell::default(),
             trash: RefCell::default(),
             voice_trash: RefCell::default(),
             trash_gen: Cell::default(),
@@ -1144,6 +1150,8 @@ impl State {
     }
 
     fn start_sound(&self, sound: &soundboard::Sound, data: Arc<SoundData>, mode: PlayMode) {
+        self.lengths.borrow_mut().insert(sound.id.clone(), data.frames.len() as f32 / soundboard::RATE as f32);
+        *self.starts.borrow_mut().entry(sound.id.clone()).or_default() += 1;
         self.engine.rt(RtCmd::Play {
             id: self.sound_rt_id(&sound.id),
             data,
@@ -1220,19 +1228,28 @@ impl State {
         ids
     }
 
-    /// The sounds that play right now, with how far each one is, from 0 to 1. Rounded to steps
-    /// of 2 %, so the window draws again only when a pad shows more.
+    /// The sounds that play right now, with how far each one is, from 0 to 1. A sound that
+    /// plays more than once comes once per copy, the newest last.
     pub fn playing_progress(&self) -> Vec<(String, f32)> {
         let mut v: Vec<(String, f32)> = self
             .engine
             .meters
             .playing()
             .into_iter()
-            .filter_map(|(rt, p)| Some((self.sound_id_of(rt)?, (p.clamp(0.0, 1.0) * 50.0).round() / 50.0)))
+            .filter_map(|(rt, p)| Some((self.sound_id_of(rt)?, p.clamp(0.0, 1.0))))
             .collect();
-        v.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
-        v.dedup_by(|a, b| a.0 == b.0);
+        v.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.total_cmp(&a.1)));
         v
+    }
+
+    /// How long a sound that was played lasts, in seconds.
+    pub fn sound_length(&self, id: &str) -> Option<f32> {
+        self.lengths.borrow().get(id).copied()
+    }
+
+    /// How often a sound started playing in this run.
+    pub fn sound_starts(&self, id: &str) -> u32 {
+        self.starts.borrow().get(id).copied().unwrap_or(0)
     }
 
     /// Plays a sound in the headphones only, to listen before adding or cutting it.

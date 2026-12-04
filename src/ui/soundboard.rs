@@ -1,7 +1,10 @@
 //! The soundboard page: big pads that play sounds into your microphone, folders, the deck under
 //! them, and Find sounds on the right.
 
-use rune::{Color, Cx, El, FileDialogOptions, Key, ScrollSpec, TextEdit, Transition, Tx, col, el, row, text};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
+
+use rune::{Color, Cx, El, FileDialogOptions, Key, ScrollSpec, TextEdit, Transition, Tween, Tx, col, el, row, text};
 
 use super::board::{self, Shelf, Tile};
 use super::dialogs::Dialog;
@@ -276,6 +279,106 @@ fn discord_banner(p: &Pal) -> El {
         .transition(Transition::opacity())
 }
 
+/// How far a playing sound is: the frame of its pad that fills. Rune runs it on its own from
+/// where the sound was when it began, so it moves smoothly and the view stays as it is.
+pub struct Ring {
+    /// How far the sound was when the ring began, when that was on the poll clock, and how long
+    /// the sound is in seconds.
+    from: f32,
+    at: f64,
+    len: f32,
+    /// Which start of the sound it shows, see [`crate::state::State::sound_starts`].
+    start: u32,
+    /// Keys its line, so the line stays the same element when it turns into a dot.
+    pub id: u64,
+    pub trim: Tween<[f32; 2]>,
+    /// The same, as a dot that runs around: how an older copy shows.
+    pub dot: Tween<[f32; 2]>,
+}
+
+/// How long a dot is, of the whole frame.
+const DOT: f32 = 0.003;
+
+impl Ring {
+    fn new(from: f32, at: f64, len: f32, start: u32) -> Ring {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        Ring {
+            from,
+            at,
+            len,
+            start,
+            id: NEXT.fetch_add(1, Ordering::Relaxed),
+            trim: Tween::linear([0.0, from], [0.0, 1.0], Self::rest(from, len)),
+            dot: Self::dot(from, len),
+        }
+    }
+
+    fn rest(from: f32, len: f32) -> Duration {
+        Duration::from_secs_f32(((1.0 - from) * len).max(0.0))
+    }
+
+    fn dot(from: f32, len: f32) -> Tween<[f32; 2]> {
+        let at = from.max(DOT);
+        Tween::linear([at - DOT, at], [1.0 - DOT, 1.0], Self::rest(from, len))
+    }
+
+    /// How far the sound should be by now.
+    fn expected(&self, now: f64) -> f32 {
+        (self.from + (now - self.at) as f32 / self.len.max(0.01)).min(1.0)
+    }
+}
+
+/// Gives each copy of a sound that plays a ring, oldest first. Only On top shows every copy: in
+/// the other modes the older one only fades out. A new start begins at 0 at once: when you click
+/// fast, how far it is may still be the old one's. True when the view has to change.
+pub fn follow_rings(s: &mut Ui, playing: &[(String, f32)], now: f64) -> bool {
+    let before = s.rings.len();
+    s.rings.retain(|id, _| playing.iter().any(|(p, _)| p == id));
+    let mut changed = s.rings.len() != before;
+    let overlap = s.st.sound_mode() == PlayMode::Overlap;
+    let keep = if overlap { usize::MAX } else { 1 };
+    for group in playing.chunk_by(|a, b| a.0 == b.0) {
+        let id = &group[0].0;
+        let fs: Vec<f32> = group[group.len().saturating_sub(keep)..].iter().map(|(_, f)| *f).collect();
+        let start = s.st.sound_starts(id);
+        let len = s.st.sound_length(id).unwrap_or(1.0);
+        let rings = s.rings.entry(id.clone()).or_default();
+        let fresh = |fs: &[f32]| fs.iter().map(|f| Ring::new(*f, now, len, start)).collect::<Vec<_>>();
+        match rings.last().map(|r| (r.start, r.at)) {
+            None => *rings = fresh(&fs),
+            Some((was, _)) if was != start => {
+                if !overlap {
+                    rings.clear();
+                } else if let Some(r) = rings.last_mut() {
+                    // Its dot only starts to run now: from where the line got to.
+                    r.dot = Ring::dot(r.expected(now), len);
+                }
+                rings.push(Ring::new(0.0, now, len, start));
+            }
+            // Right after a start the engine may not have it yet.
+            Some((_, at)) if now - at < 0.25 => continue,
+            Some(_) => {
+                // The oldest copies end first.
+                if rings.len() > fs.len() {
+                    rings.drain(..rings.len() - fs.len());
+                    changed = true;
+                }
+                let off = rings.len() != fs.len()
+                    || rings.iter().zip(&fs).any(|(r, f)| {
+                        let d = (r.expected(now) - f).abs();
+                        d > 0.15 || d * r.len > 0.3
+                    });
+                if !off {
+                    continue;
+                }
+                *rings = fresh(&fs);
+            }
+        }
+        changed = true;
+    }
+    changed
+}
+
 /// One pad.
 /// The glow of a pad while its sound plays.
 const BEAT: &[rune::Beat] = &[
@@ -318,8 +421,8 @@ fn folder_contents(st: &St, name: &str) -> (Vec<String>, Vec<String>) {
 /// A sound pad without its drag, also for what hangs under the pointer.
 fn face(s: &Ui, p: &Pal, x: &Sound, shown_ids: &[String], first: bool) -> El {
     let st = &s.st;
-    let progress = s.playing.iter().find(|(id, _)| *id == x.id).map(|(_, f)| *f);
-    let playing = progress.is_some();
+    let rings = s.rings.get(&x.id).map_or(&[][..], Vec::as_slice);
+    let playing = !rings.is_empty();
     let picked = s.sounds.board.picked(&x.id);
     let target = s.sounds.board.drag.as_ref().and_then(|d| d.target.as_ref());
     let tile = Tile::Item(x.id.clone());
@@ -327,14 +430,7 @@ fn face(s: &Ui, p: &Pal, x: &Sound, shown_ids: &[String], first: bool) -> El {
     let shown_ids = shown_ids.to_vec();
     let key = format!("sound-{}", x.id);
 
-    let mut pic = el().size(86.0, 86.0).center().child(widgets::lift_pic(
-        &s.lifts,
-        &key,
-        s.pics.view(&x.icon, 58.0).scale(if playing { 1.12 } else { 1.0 }).scale_motion(motion::POP),
-    ));
-    if let Some(f) = progress {
-        pic = pic.child(el().absolute(0.0, 0.0).child(widgets::ring(p, 86.0, f.max(0.02), p.accent)).inert());
-    }
+    let pic = el().size(86.0, 86.0).center().child(widgets::lift_pic(&s.lifts, &key, s.pics.view(&x.icon, 58.0)));
     let mut content = col()
         .key("content")
         .w_full()
@@ -377,8 +473,15 @@ fn face(s: &Ui, p: &Pal, x: &Sound, shown_ids: &[String], first: bool) -> El {
         );
     }
     card = card.child(content);
-    if playing {
-        card = widgets::glow(card.border(2.0, p.accent), p, 0.9);
+    if let Some((newest, older)) = rings.split_last() {
+        // The frame fills as the newest copy plays. Older ones, in On top, run ahead as dots.
+        let dot = p.grad[2].mix(Color::WHITE, 0.6);
+        card = widgets::glow(card.border(2.0, p.accent.alpha(0.3)), p, 0.9);
+        for r in older {
+            card = card.child(widgets::play_frame(dot, 20.0, 4.5, &r.dot).key(format!("{key}-run-{}", r.id)));
+        }
+        card =
+            card.child(widgets::play_frame(p.grad[2], 20.0, 2.5, &newest.trim).key(format!("{key}-run-{}", newest.id)));
     } else if picked {
         card = card.border(2.0, p.accent);
     } else if first {

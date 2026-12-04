@@ -42,8 +42,9 @@ pub struct Meters {
     pub input: AtomicF32,
     pub output: AtomicF32,
     pub sounds: AtomicF32,
-    /// Playing sounds: id in the high 32 bits, progress in permille in the low bits.
-    pub playing: [AtomicU64; 16],
+    /// Playing sounds: id in the high 32 bits, progress in permille in the low bits. One slot
+    /// for each sound that can play, so spamming never hides the newest.
+    pub playing: [AtomicU64; rt::MAX_SOUNDS],
 }
 
 impl Meters {

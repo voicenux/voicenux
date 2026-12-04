@@ -877,31 +877,33 @@ pub fn dialog_title(p: &Pal, title: &str, close: impl Fn(&mut Ui) + 'static) -> 
         )
 }
 
-/// A ring that fills from the top, for downloads and playing sounds.
-pub fn ring(p: &Pal, size: f32, frac: f32, color: Color) -> El {
-    let frac = frac.clamp(0.0, 1.0);
-    let r = size / 2.0 - 2.0;
-    let mut path = String::new();
-    let steps = (frac * 64.0).ceil().max(1.0) as usize;
-    for i in 0..=steps {
-        let a = -PI / 2.0 + frac * 2.0 * PI * i as f32 / steps as f32;
-        let (x, y) = (size / 2.0 + r * a.cos(), size / 2.0 + r * a.sin());
-        path.push_str(&format!("{}{x:.2} {y:.2} ", if i == 0 { "M" } else { "L" }));
-    }
-    let mut shape = rune::Shape::new().stroke_svg(
-        &circle_path(size / 2.0, size / 2.0, r),
-        3.0,
-        rune::shape::LineCap::Round,
-        p.line,
-    );
-    if frac > 0.0 {
-        shape = shape.stroke_svg(&path, 3.0, rune::shape::LineCap::Round, color);
-    }
-    rune::canvas(shape).size(size, size).a11y_hidden()
-}
-
-fn circle_path(cx: f32, cy: f32, r: f32) -> String {
-    format!("M{} {cy} a{r} {r} 0 1 0 {} 0 a{r} {r} 0 1 0 {} 0", cx - r, 2.0 * r, -2.0 * r)
+/// How far a playing sound is: a line on the frame of its pad (corners of `radius`) that runs
+/// around from the top middle, clockwise. Rune moves it on its own, see
+/// [`super::soundboard::Ring`]. Keep `color` opaque: a see-through line shows dots at its joints.
+pub fn play_frame(color: Color, radius: f32, width: f32, trim: &rune::Tween<[f32; 2]>) -> El {
+    rune::canvas_with(move |[w, h], _| {
+        // On the middle of the 2 pt border.
+        let (o, r) = (1.0, radius - 1.0);
+        let path = format!(
+            "M{m} {o} L{a} {o} A{r} {r} 0 0 1 {b} {c} L{b} {d} A{r} {r} 0 0 1 {a} {e} L{f} {e} \
+             A{r} {r} 0 0 1 {o} {d} L{o} {c} A{r} {r} 0 0 1 {f} {o} Z",
+            m = w / 2.0,
+            a = w - o - r,
+            b = w - o,
+            c = o + r,
+            d = h - o - r,
+            e = h - o,
+            f = o + r,
+        );
+        rune::Shape::new().stroke_svg(&path, width, rune::shape::LineCap::Round, color)
+    })
+    .absolute(0.0, 0.0)
+    .w_full()
+    .h_full()
+    .inert()
+    .a11y_hidden()
+    .live_trim(trim)
+    .transition_motion(rune::Anim::INSTANT, rune::Anim::INSTANT)
 }
 
 /// A gentle spinner while something loads.
