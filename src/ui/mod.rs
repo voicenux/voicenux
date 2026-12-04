@@ -718,8 +718,8 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
     if let Some(tour) = &s.tour {
         root = root.child(tour::view(s, cx, &p, tour, size));
     }
-    if s.confetti.is_some() {
-        root = root.child(tour::confetti(&p, size));
+    if let Some(c) = &s.confetti {
+        root = root.child(tour::confetti(&p, c));
     }
     root = root.child(widgets::toasts(&p, &s.toasts, size));
     if let Some(m) = &s.menu {

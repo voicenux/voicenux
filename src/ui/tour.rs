@@ -3,7 +3,10 @@
 //! is on screen and no dialog is open. Settings can show them again. The last one ends in
 //! confetti.
 
-use rune::{Color, Cx, El, Transition, col, el, row, text};
+use std::f32::consts::{FRAC_PI_2, TAU};
+use std::sync::OnceLock;
+
+use rune::{Beat, Color, Cx, Easing, El, Sequence, Transition, col, el, row, text};
 
 use super::theme::{Pal, motion, ty};
 use super::widgets::{self, Kind};
@@ -24,9 +27,10 @@ pub struct Tour {
     pub i: usize,
 }
 
-/// Confetti after the last tip, until this time on the poll clock.
+/// Confetti after the last tip: where it bursts from, and until when it shows on the poll clock.
 pub struct Confetti {
     pub until: f64,
+    pub from: (f32, f32),
 }
 
 /// Points at the first tile of the grid shown.
@@ -114,13 +118,13 @@ pub fn show_from(s: &mut Ui, page: Page, from: usize) {
     }
 }
 
-fn next(s: &mut Ui) {
+fn next(s: &mut Ui, from: (f32, f32)) {
     let Some(tour) = &mut s.tour else { return };
     if tour.i + 1 < tour.tips.len() {
         tour.i += 1;
     } else {
         s.tour = None;
-        s.confetti = Some(Confetti { until: s.now + 1.6 });
+        s.confetti = Some(Confetti { until: s.now + LIFE + 0.1, from });
     }
 }
 
@@ -216,7 +220,8 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>, p: &Pal, tour: &Tour, size: (f32, f32)) -> 
                 .child(
                     widgets::button(p, "tour-next", None, if last { t("Got it") } else { t("Next") }, Kind::Primary)
                         .h(32.0)
-                        .on_press(next),
+                        // The confetti bursts from the bubble.
+                        .on_press(move |s: &mut Ui| next(s, (bx + bw / 2.0, by + 80.0))),
                 ),
         )
         .transition(Transition::scale(0.9).combined(Transition::opacity()))
@@ -224,26 +229,80 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>, p: &Pal, tour: &Tour, size: (f32, f32)) -> 
     el().key("vn-tour").absolute(0.0, 0.0).w_full().h_full().hover_passes_below().child(ring).child(bubble)
 }
 
-/// A burst of colored bits from the middle of the window, after the last tip.
-pub fn confetti(p: &Pal, size: (f32, f32)) -> El {
-    let colors =
+/// How long a bit of confetti flies, in seconds.
+const LIFE: f64 = 2.6;
+
+/// One bit of confetti: its size, its color and its way from where it bursts.
+struct Bit {
+    size: (f32, f32),
+    color: usize,
+    path: &'static [Beat],
+}
+
+/// The bits, the same each time: thrown up and out in a wide fan, then they fall, turn and fade.
+/// Worked out once, as keyframes that Rune plays on its own.
+fn bits() -> &'static [Bit] {
+    static BITS: OnceLock<Vec<Bit>> = OnceLock::new();
+    BITS.get_or_init(|| {
+        let mut seed = 0x2545_f491_u32;
+        let mut r = |lo: f32, hi: f32| {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            lo + (hi - lo) * (seed as f32 / u32::MAX as f32)
+        };
+        // A keyframe every 30th of a second, worked out in 4 steps each.
+        const STEP: f32 = 1.0 / 30.0;
+        const SUB: f32 = STEP / 4.0;
+        (0..160)
+            .map(|i| {
+                let angle = -FRAC_PI_2 + r(-1.2, 1.2);
+                let speed = r(380.0, 980.0);
+                let (mut x, mut y) = (r(-30.0, 30.0), r(-10.0, 10.0));
+                let (mut vx, mut vy) = (angle.cos() * speed, angle.sin() * speed);
+                let mut turn = r(0.0, TAU);
+                let spin = r(-9.0, 9.0);
+                let size = (r(6.0, 11.0), r(3.0, 6.0));
+                let n = (LIFE as f32 / STEP).round() as usize;
+                let path: Vec<Beat> = (0..=n)
+                    .map(|k| {
+                        let at = k as f32 * STEP;
+                        // Fades out in the last half second; a bit that turns over looks smaller.
+                        let beat = Beat::new(at as f64)
+                            .translate(x, y)
+                            .rotate(turn)
+                            .scale(0.55 + 0.45 * (turn * 0.9).cos().abs())
+                            .opacity(((LIFE as f32 - at) / 0.5).clamp(0.0, 1.0))
+                            .easing(Easing::LINEAR);
+                        for _ in 0..4 {
+                            vy += 1500.0 * SUB;
+                            vx *= 1.0 - 1.2 * SUB;
+                            x += vx * SUB;
+                            y += vy * SUB;
+                            turn += spin * SUB;
+                        }
+                        beat
+                    })
+                    .collect();
+                Bit { size, color: i % 5, path: Box::leak(path.into_boxed_slice()) }
+            })
+            .collect()
+    })
+}
+
+/// A burst of confetti after the last tip. It falls out of the window and goes.
+pub fn confetti(p: &Pal, c: &Confetti) -> El {
+    let colors: [Color; 5] =
         [p.grad[0], p.grad[2], super::theme::rgb(0xffc83d), super::theme::rgb(0xf45cc4), super::theme::rgb(0x3ccf8e)];
-    let (cx, cy) = (size.0 / 2.0, size.1 / 2.0);
     let mut layer = el().key("vn-confetti").absolute(0.0, 0.0).w_full().h_full().inert().a11y_hidden();
-    for i in 0..36 {
-        let a = i as f32 * 2.399;
-        let r = 140.0 + (i * 37 % 160) as f32;
-        let (dx, dy) = (a.cos() * r, a.sin() * r - 40.0);
-        let c: Color = colors[i % colors.len()];
+    for (i, b) in bits().iter().enumerate() {
         layer = layer.child(
             el().key(format!("bit-{i}"))
-                .absolute(cx + dx, cy + dy)
-                .size(8.0, if i % 2 == 0 { 8.0 } else { 14.0 })
-                .radius(3.0)
-                .fill(c)
-                .rotate(a)
-                .transition(Transition::offset(-dx, -dy).combined(Transition::scale(0.2)))
-                .transition_motion(rune::tok::motion::DRIFT, rune::tok::motion::SNAP_EXIT),
+                .absolute(c.from.0 - b.size.0 / 2.0, c.from.1 - b.size.1 / 2.0)
+                .size(b.size.0, b.size.1)
+                .radius(1.5)
+                .fill(colors[b.color])
+                .sequence(Sequence::new(b.path)),
         );
     }
     layer
