@@ -19,7 +19,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use rune::shape::{LineCap, Shape};
-use rune::{Color, Cursor, Cx, Drag, El, Key, KeyEvent, Phase, ScrollSpec, TextEdit, Tx, canvas, col, el, row, text};
+use rune::{
+    Color, Cursor, Cx, Drag, El, Key, KeyEvent, Phase, ScrollSpec, TextEdit, Tween, Tx, canvas, col, el, row, text,
+};
 
 use super::dialogs::Dialog;
 use super::theme::{Pal, ty};
@@ -194,6 +196,78 @@ fn lane_color(p: &Pal, lane: u32) -> Color {
         1 => p.grad[1].mix(p.grad[2], 0.35),
         _ => p.grad[2].mix(p.grad[0], 0.3),
     }
+}
+
+/// How wide a stack is on its tile.
+pub const TILE_W: f32 = 116.0;
+
+/// A stack on its tile, like the editor in small: its sounds as clips on their lanes, each with
+/// its picture. Up to three lanes show. While it plays, a playhead moves over them. None for a
+/// stack without sounds: it shows its own picture.
+pub fn tile_art(s: &Ui, p: &Pal, key: &str, clips: &[Clip], head: Option<&Tween<[f32; 2]>>) -> Option<El> {
+    const W: f32 = TILE_W;
+    const H: f32 = 86.0;
+    let len = stack::length(clips);
+    let mut lanes: Vec<u32> = clips.iter().map(|c| c.lane).collect();
+    lanes.sort_unstable();
+    lanes.dedup();
+    lanes.truncate(3);
+    if lanes.is_empty() || len <= 0.0 {
+        return None;
+    }
+    // Fewer lanes are taller. The pictures are a bit bigger than their clips.
+    let (lane, gap) = match lanes.len() {
+        1 => (34.0, 0.0),
+        2 => (28.0, 8.0),
+        _ => (22.0, 6.0),
+    };
+    let size = lane + 8.0;
+    let all = lanes.len() as f32 * (lane + gap) - gap;
+    let top = (H - all) / 2.0;
+    let track = if p.dark { Color::WHITE.alpha(0.05) } else { p.accent.alpha(0.07) };
+    let mut sh = Shape::new();
+    for i in 0..lanes.len() {
+        sh = sh.rounded_rect([0.0, top + i as f32 * (lane + gap), W, lane], lane * 0.4, track);
+    }
+    let lib = s.st.library.borrow();
+    let mut art = el().size(W, H).inert().a11y_hidden();
+    let mut pics = Vec::new();
+    for (k, c) in clips.iter().enumerate() {
+        let Some(i) = lanes.iter().position(|l| *l == c.lane) else { continue };
+        let y = top + i as f32 * (lane + gap);
+        // Short clips still have room for their picture.
+        let w = (c.len() / len * W).max(lane).min(W);
+        let x = (c.at / len * W).min(W - w);
+        sh = sh.rounded_rect([x, y, w, lane], lane * 0.35, lane_color(p, c.lane).mix(p.popover, 0.3));
+        // A waveform after the picture, made up: the tile has no audio.
+        let mut wx = x + lane * 0.8 + 3.0;
+        let mid = y + lane / 2.0;
+        while wx < x + w - 4.0 {
+            let v = ((wx * 0.7 + k as f32 * 1.9).sin() * (wx * 0.23).cos()).abs() * 0.75 + 0.25;
+            let half = v * (lane - 12.0) / 2.0;
+            sh = sh.line([wx, mid - half], [wx, mid + half], 1.6, LineCap::Round, Color::WHITE.alpha(0.55));
+            wx += 3.0;
+        }
+        if let Some(sound) = lib.find(&c.sound) {
+            pics.push(el().absolute(x + lane / 2.0 - size / 2.0, mid - size / 2.0).child(widgets::lift_pic(
+                &s.lifts,
+                key,
+                s.pics.view(&sound.icon, size),
+            )));
+        }
+    }
+    art = art.child(el().absolute(0.0, 0.0).size(W, H).shape(sh)).children(pics);
+    if let Some(head) = head {
+        art = art.child(
+            el().absolute(-1.0, top - 6.0)
+                .size(2.0, all + 12.0)
+                .radius(1.0)
+                .fill(Color::WHITE)
+                .box_shadow(rune::Shadow { blur: 8.0, color: p.glow, ..Default::default() })
+                .live_offset(head),
+        );
+    }
+    Some(art)
 }
 
 impl Stack {

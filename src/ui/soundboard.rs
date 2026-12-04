@@ -279,8 +279,9 @@ fn discord_banner(p: &Pal) -> El {
         .transition(Transition::opacity())
 }
 
-/// How far a playing sound is: the frame of its pad that fills. Rune runs it on its own from
-/// where the sound was when it began, so it moves smoothly and the view stays as it is.
+/// How far a playing sound is: the frame of its pad that fills, and the playhead of a stack.
+/// Rune runs them on its own from where the sound was when they began, so they move smoothly
+/// and the view stays as it is.
 pub struct Ring {
     /// How far the sound was when the ring began, when that was on the poll clock, and how long
     /// the sound is in seconds.
@@ -294,6 +295,7 @@ pub struct Ring {
     pub trim: Tween<[f32; 2]>,
     /// The same, as a dot that runs around: how an older copy shows.
     pub dot: Tween<[f32; 2]>,
+    pub head: Tween<[f32; 2]>,
 }
 
 /// How long a dot is, of the whole frame.
@@ -302,6 +304,7 @@ const DOT: f32 = 0.003;
 impl Ring {
     fn new(from: f32, at: f64, len: f32, start: u32) -> Ring {
         static NEXT: AtomicU64 = AtomicU64::new(0);
+        let w = super::stack::TILE_W;
         Ring {
             from,
             at,
@@ -310,6 +313,7 @@ impl Ring {
             id: NEXT.fetch_add(1, Ordering::Relaxed),
             trim: Tween::linear([0.0, from], [0.0, 1.0], Self::rest(from, len)),
             dot: Self::dot(from, len),
+            head: Tween::linear([from * w, 0.0], [w, 0.0], Self::rest(from, len)),
         }
     }
 
@@ -430,7 +434,13 @@ fn face(s: &Ui, p: &Pal, x: &Sound, shown_ids: &[String], first: bool) -> El {
     let shown_ids = shown_ids.to_vec();
     let key = format!("sound-{}", x.id);
 
-    let pic = el().size(86.0, 86.0).center().child(widgets::lift_pic(&s.lifts, &key, s.pics.view(&x.icon, 58.0)));
+    // A stack shows its sounds on their lanes, like a small editor.
+    let art =
+        x.stack.as_ref().and_then(|clips| super::stack::tile_art(s, p, &key, clips, rings.last().map(|r| &r.head)));
+    let lanes = art.is_some();
+    let pic = art.unwrap_or_else(|| {
+        el().size(86.0, 86.0).center().child(widgets::lift_pic(&s.lifts, &key, s.pics.view(&x.icon, 58.0)))
+    });
     let mut content = col()
         .key("content")
         .w_full()
@@ -487,10 +497,10 @@ fn face(s: &Ui, p: &Pal, x: &Sound, shown_ids: &[String], first: bool) -> El {
     } else if first {
         card = card.border(1.5, p.accent.alpha(0.7));
     }
-    // Top left: a mark when it is cut. A check takes its place while picked.
+    // Top left: a mark when it is cut, or an empty stack. A check takes its place while picked.
     if picked {
         card = card.child(board::check_mark(p));
-    } else if x.is_stack() {
+    } else if x.is_stack() && !lanes {
         card = card.child(
             el().absolute(10.0, 10.0)
                 .size(22.0, 22.0)
