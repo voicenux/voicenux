@@ -136,11 +136,13 @@ const WAVE: &[rune::Beat] = &[
     rune::Beat::new(1.8).scale(1.04).opacity(0.0),
 ];
 
-pub fn view(s: &Ui, cx: &mut Cx<Ui>, p: &Pal, tour: &Tour, size: (f32, f32)) -> El {
+/// The ring around what a tip points at and its bubble, each on top of the window, so each plays
+/// its own exit when the tips end.
+pub fn view(s: &Ui, cx: &mut Cx<Ui>, p: &Pal, tour: &Tour, size: (f32, f32)) -> Vec<El> {
     if tour.page != s.page {
-        return el();
+        return Vec::new();
     }
-    let Some(tip) = tour.tips.get(tour.i) else { return el() };
+    let Some(tip) = tour.tips.get(tour.i) else { return Vec::new() };
     let at = if tip.at == FIRST {
         match s.page {
             Page::Voices => s.st.voices_shown().first().map(|id| format!("voice-{id}")),
@@ -150,7 +152,7 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>, p: &Pal, tour: &Tour, size: (f32, f32)) -> 
     } else {
         tip.at.to_string()
     };
-    let Some([x, y, w, h]) = cx.window_layout(at.as_str()) else { return el() };
+    let Some([x, y, w, h]) = cx.window_layout(at.as_str()) else { return Vec::new() };
     // Only what shows: a long grid ends at the bar under the page.
     let h = h.min((size.1 - 76.0 - y).max(40.0));
     let last = tour.i + 1 >= tour.tips.len();
@@ -167,6 +169,8 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>, p: &Pal, tour: &Tour, size: (f32, f32)) -> 
         .border(4.0, p.accent.alpha(0.25))
         .inert()
         .motion(motion::POP)
+        .transition(Transition::scale(0.96))
+        .transition_motion(motion::POP, motion::SNAP_EXIT)
         .child(el().key("line").absolute(2.0, 2.0).size(w + 8.0, h + 8.0).radius(20.0).border(2.0, p.accent))
         // A soft wave that keeps going out from what the tip is about.
         .child(
@@ -226,7 +230,7 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>, p: &Pal, tour: &Tour, size: (f32, f32)) -> 
         )
         .transition(Transition::scale(0.9).combined(Transition::opacity()))
         .transition_motion(motion::POP, motion::SNAP_EXIT);
-    el().key("vn-tour").absolute(0.0, 0.0).w_full().h_full().hover_passes_below().child(ring).child(bubble)
+    vec![ring, bubble]
 }
 
 /// How long a bit of confetti flies, in seconds.

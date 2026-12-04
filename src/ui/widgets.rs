@@ -792,13 +792,17 @@ pub fn dialog_frame(
     body: El,
     close: impl Fn(&mut Ui) + 'static,
 ) -> El {
-    el().key(format!("{key}-scrim"))
+    // The dialog sits in the middle of a clear layer as big as the window. That layer, not the
+    // dialog, is what comes and goes: Rune plays the exit of what is removed, not of what is in
+    // it. The dark scrim behind is a layer of its own, see [`scrim`].
+    el().key(format!("{key}-layer"))
         .absolute(0.0, 0.0)
         .w_full()
         .h_full()
         .center()
-        .fill(p.scrim)
-        .transition(Transition::opacity())
+        // On the way out it shrinks and sinks first, then fades, so the move shows.
+        .transition(motion::pop_in(18.0).fade_last(0.6))
+        .transition_motion(motion::MORPH, motion::SETTLE_EXIT)
         .child(
             col()
                 .key(key.to_string())
@@ -811,10 +815,18 @@ pub fn dialog_frame(
                 .border(1.0, p.line)
                 .shadow(16.0, 60.0, p.shadow)
                 .clip_rounded(22.0)
-                .transition(motion::pop_in(18.0))
-                .transition_motion(motion::MORPH, motion::SNAP_EXIT)
                 .child(body),
         )
+}
+
+/// The dark layer behind dialog `i`. It fades while the dialog grows in and out.
+pub fn scrim(p: &Pal, i: usize) -> El {
+    el().key(format!("dialog-{i}-scrim"))
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
+        .fill(p.scrim)
+        .transition(Transition::opacity())
 }
 
 /// The title row of a dialog, with a close button.

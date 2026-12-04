@@ -716,7 +716,7 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
         _ => None,
     });
     if let Some(tour) = &s.tour {
-        root = root.child(tour::view(s, cx, &p, tour, size));
+        root = root.children(tour::view(s, cx, &p, tour, size));
     }
     if let Some(c) = &s.confetti {
         root = root.child(tour::confetti(&p, c));
@@ -726,7 +726,7 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
         root = root.child(widgets::menu_view(&p, cx, m, size));
     }
     for (i, d) in s.dialogs.iter().enumerate() {
-        root = root.child(dialogs::view(s, cx, &p, d, i, size));
+        root = root.child(widgets::scrim(&p, i)).child(dialogs::view(s, cx, &p, d, i, size));
     }
     root
 }

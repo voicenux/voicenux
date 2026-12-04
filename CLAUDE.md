@@ -91,7 +91,8 @@
   field, menus, dialogs, notes) and the colors in `ui/theme.rs`. Use them, not new looks.
 - Motion lives in `theme::motion` (springs, page and card transitions, the grid wave);
   `widgets::lift` grows cards under the pointer. Give siblings keys when a child may come
-  before them, or they fade in again. Check motion with Rune's `--strip` frames.
+  before them, or they fade in again. Rune plays the exit of what is removed, not of what is in
+  it: put the transition on the outer element. Check motion with Rune's `--strip` frames.
 - The tool row of a page keeps its free end for dragging the window (`window_drag`). Page tools
   like the search (`widgets::search_field`) sit at the start, in line with the page below; a tool
   is a button with a label, not a bare icon, where there is room.
