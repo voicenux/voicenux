@@ -589,7 +589,10 @@ fn face(s: &Ui, p: &Pal, x: &Sound, shown_ids: &[String], first: bool) -> El {
 /// A right click on free space: things for the whole board.
 fn free_menu(s: &mut Ui, at: At) {
     let ids: Vec<String> = shown(s).0.into_iter().map(|x| x.id).collect();
-    let mut items = vec![board::new_folder_item(Shelf::Sounds)];
+    let mut items = vec![
+        board::new_folder_item(Shelf::Sounds),
+        Item::new("chart-gantt", t("New stack"), |s, _| super::stack::open_new(s, &[])),
+    ];
     if !s.sounds.board.all_of(&ids) {
         items.push(Item::new("list-checks", t("Select all"), |s, _| pick_all(s)));
     }
@@ -598,7 +601,6 @@ fn free_menu(s: &mut Ui, at: At) {
     }
     items.push(Item::Separator);
     items.push(Item::new("plus", t("Add audio files"), |_s, tx| add_files(tx)));
-    items.push(Item::new("chart-gantt", t("New stack"), |s, _| super::stack::open_new(s, &[])));
     items.push(Item::new("search", t("Find sounds"), |s, _| {
         s.sounds.find_open = true;
         s.sounds.find.opened(&s.st);
