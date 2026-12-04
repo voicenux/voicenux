@@ -268,7 +268,7 @@ pub fn command(s: &mut Ui, args: &[String], token: Option<String>) -> Reply {
     Reply::default()
 }
 
-/// For screenshots: opens a dialog, "keys", "about", "discord" or "trim:SOUND", searches
+/// For screenshots: opens a dialog, "keys", "about", "discord", "trim:SOUND" or "stack:SOUND", searches
 /// MyInstants with "find:WORDS" or Hugging Face with "find-voices:WORDS", shows the tips of a
 /// page from one on, like "tour:voices:2", or the welcome dialog at a step, like "welcome:5".
 pub fn open_dialog(s: &mut Ui, what: &str) -> bool {
@@ -278,6 +278,10 @@ pub fn open_dialog(s: &mut Ui, what: &str) -> bool {
         "about" => s.open_dialog(Dialog::About),
         "discord" => s.open_dialog(Dialog::Discord),
         other if other.starts_with("trim:") => crate::ui::trim::open(s, &other[5..]),
+        other if other.starts_with("stack:") => {
+            s.goto(Page::Soundboard);
+            crate::ui::stack::open(s, &other[6..]);
+        }
         other if other.starts_with("find:") => {
             s.goto(Page::Soundboard);
             crate::ui::soundboard::find_online(s, &other[5..]);
@@ -324,6 +328,13 @@ const SCENES: &[Scene] = &[
     }),
     ("welcome", |s| {
         open_dialog(s, "welcome:1");
+    }),
+    ("stack", |s| {
+        // The first stack on the soundboard.
+        let first = s.st.library.borrow().sound.iter().find(|x| x.is_stack()).map(|x| x.id.clone());
+        if let Some(id) = first {
+            open_dialog(s, &format!("stack:{id}"));
+        }
     }),
     ("tips", |s| {
         open_dialog(s, "tour:soundboard:2");

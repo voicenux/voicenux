@@ -9,6 +9,7 @@ use std::sync::Arc;
 use crate::audio::easyeffects::Use as EasyEffects;
 use crate::audio::{Ctl, Device, Engine, Event, RtCmd};
 use crate::config::Config;
+use crate::soundboard::stack::Clip;
 use crate::soundboard::{self, Library, PlayMode, SoundData};
 use crate::voice::{self, BlockDef, Voice};
 
@@ -1056,10 +1057,14 @@ impl State {
             return;
         }
         let (tx, rx) = async_channel::bounded(1);
+        let parts = self.stack_parts(&sound);
         std::thread::spawn({
             let sound = sound.clone();
             move || {
-                let data = soundboard::load(&sound).map(|d| soundboard::playable(&sound, d));
+                let data = match parts {
+                    Some(parts) => soundboard::stack::render(&parts),
+                    None => soundboard::load(&sound).map(|d| soundboard::playable(&sound, d)),
+                };
                 let _ = tx.send_blocking(data);
             }
         });
@@ -1074,10 +1079,50 @@ impl State {
             };
             // Removed or cut again while it decoded: this audio is not the sound any more.
             let now = st.sound(&sound.id);
-            let Some(now) = now.filter(|n| (n.start, n.end) == (sound.start, sound.end)) else { return };
+            let same = |n: &soundboard::Sound| (n.start, n.end, &n.stack) == (sound.start, sound.end, &sound.stack);
+            let Some(now) = now.filter(same) else { return };
             st.sounds.borrow_mut().insert(now.id.clone(), data.clone());
             st.start_sound(&now, data, mode);
         });
+    }
+
+    /// The clips of a stack with the sounds they play, without the ones that are gone. None for
+    /// a sound of its own.
+    fn stack_parts(&self, sound: &soundboard::Sound) -> Option<Vec<(Clip, soundboard::Sound)>> {
+        let lib = self.library.borrow();
+        let clips = sound.stack.as_ref()?;
+        Some(
+            clips
+                .iter()
+                .filter_map(|c| Some((c.clone(), lib.find(&c.sound).filter(|s| !s.is_stack())?.clone())))
+                .collect(),
+        )
+    }
+
+    /// Adds a stack of these clips to a folder, and gives its id.
+    pub fn add_stack(&self, name: &str, icon: &str, clips: Vec<Clip>, folder: Option<String>) -> String {
+        let id = {
+            let trash = self.trash.borrow();
+            let extra: Vec<&str> = trash.iter().map(|g| g.sound.id.as_str()).collect();
+            let mut lib = self.library.borrow_mut();
+            let folder = folder.filter(|f| lib.folders.contains(f));
+            let id = lib.add_stack(name, icon, clips, &extra).id;
+            if let Some(s) = lib.sound.iter_mut().find(|s| s.id == id) {
+                s.folder = folder;
+            }
+            lib.save();
+            id
+        };
+        self.notify(Change::Sounds);
+        id
+    }
+
+    /// Stacks mix their sounds again the next time they play, after one of them went or came
+    /// back.
+    fn forget_stacks(&self) {
+        let lib = self.library.borrow();
+        let mut cache = self.sounds.borrow_mut();
+        cache.retain(|id, _| !lib.find(id).is_some_and(|s| s.is_stack()));
     }
 
     fn sound_failed(self: &Rc<Self>, sound: &soundboard::Sound, e: anyhow::Error) {
@@ -1330,8 +1375,8 @@ impl State {
         {
             let mut lib = self.library.borrow_mut();
             if let Some(s) = lib.sound.iter_mut().find(|s| s.id == sound.id) {
-                // A new cut needs the audio cut again.
-                if (s.start, s.end) != (sound.start, sound.end) {
+                // A new cut needs the audio cut again, a changed stack mixed again.
+                if (s.start, s.end, &s.stack) != (sound.start, sound.end, &sound.stack) {
                     self.sounds.borrow_mut().remove(&sound.id);
                 }
                 // The star is set on the pad, not in the editor, which may hold an older copy.
@@ -1419,6 +1464,7 @@ impl State {
             }
             lib.save();
         }
+        self.forget_stacks();
         let title = match gone.as_slice() {
             [] => return,
             [(_, name)] => crate::i18n::fill(crate::i18n::t("Removed {}"), &[name]),
@@ -1508,6 +1554,7 @@ impl State {
             lib.sound.insert(pos, g.sound);
             lib.save();
         }
+        self.forget_stacks();
         self.notify(Change::Sounds);
     }
 

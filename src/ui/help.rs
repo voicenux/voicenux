@@ -68,6 +68,22 @@ pub fn sections() -> Vec<Section> {
                 ("Ctrl+S", t("Save")),
             ],
         ),
+        (
+            "chart-gantt",
+            t("Stack"),
+            vec![
+                ("Spacebar", t("Listen or pause")),
+                ("← →", t("Move the playhead, Shift for 1 s, Ctrl for 0.01 s")),
+                ("Alt+← →", t("Move the sound")),
+                ("Alt", t("Move freely")),
+                ("S", t("Split at the playhead")),
+                ("Ctrl+D", t("Duplicate")),
+                ("Del", t("Remove")),
+                ("+ −", t("Zoom in or out, also Ctrl with the wheel")),
+                ("Ctrl+Z", t("Undo, Ctrl+Shift+Z redoes")),
+                ("Ctrl+S", t("Save")),
+            ],
+        ),
     ]
 }
 

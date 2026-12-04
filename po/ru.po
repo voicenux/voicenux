@@ -2485,3 +2485,48 @@ msgstr "Название"
 
 msgid "Sorted by name. Pick Your own order to move them."
 msgstr "Отсортировано по названию. Выбери «Свой порядок», чтобы их двигать."
+
+msgid "New stack"
+msgstr "Новый микс"
+
+msgid "Put sounds one after another and over each other, on one button"
+msgstr "Звуки друг за другом и друг поверх друга, на одной кнопке"
+
+msgid "Stack"
+msgstr "Микс"
+
+msgid "Edit stack"
+msgstr "Изменить микс"
+
+msgid "Make a stack"
+msgstr "Сделать микс"
+
+msgid "Put them one after another on one button"
+msgstr "Поставить их друг за другом на одну кнопку"
+
+msgid "Move freely"
+msgstr "Двигать свободно"
+
+msgid "Split at the playhead"
+msgstr "Разрезать по курсору"
+
+msgid "Save the stack"
+msgstr "Сохранить микс"
+
+msgid "Click to add at the playhead, or drag onto a lane."
+msgstr "Нажми, чтобы добавить у курсора, или перетащи на дорожку."
+
+msgid "Add at the playhead"
+msgstr "Добавить у курсора"
+
+msgid "Lanes"
+msgstr "Дорожки"
+
+msgid "Click a sound on the left, or drag it onto a lane."
+msgstr "Нажми на звук слева или перетащи его на дорожку."
+
+msgid "Click a sound to change it. Drag its ends to cut it."
+msgstr "Нажми на звук, чтобы изменить его. Тяни за края, чтобы обрезать."
+
+msgid "Starts at"
+msgstr "Начало"

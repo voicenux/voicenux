@@ -2,6 +2,7 @@
 
 pub mod found;
 pub mod online;
+pub mod stack;
 pub mod starter;
 
 use std::path::{Path, PathBuf};
@@ -101,6 +102,9 @@ pub struct Sound {
     /// The file on MyInstants it came from, so it is not added twice.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
+    /// The sounds a stack is made of. None for a sound of its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stack: Option<Vec<stack::Clip>>,
 }
 
 fn full() -> f32 {
@@ -117,7 +121,11 @@ fn is_zero(v: &f32) -> bool {
 
 impl Sound {
     pub fn is_trimmed(&self) -> bool {
-        self.start > 0.0 || self.end.is_some()
+        self.stack.is_none() && (self.start > 0.0 || self.end.is_some())
+    }
+
+    pub fn is_stack(&self) -> bool {
+        self.stack.is_some()
     }
 }
 
@@ -230,15 +238,42 @@ impl Library {
         self.sound.iter().find(|s| s.id == id)
     }
 
+    /// A free id. Ids that stacks still use are not free: their sound may come back with Undo.
     pub fn new_id(&self, extra: &[&str]) -> String {
         let mut n = self.sound.len() + 1;
         loop {
             let id = format!("sound-{n}");
-            if self.find(&id).is_none() && !extra.contains(&id.as_str()) {
+            if self.find(&id).is_none() && !extra.contains(&id.as_str()) && !self.in_stacks(&id) {
                 return id;
             }
             n += 1;
         }
+    }
+
+    /// Whether a stack uses this sound.
+    pub fn in_stacks(&self, id: &str) -> bool {
+        self.sound.iter().filter_map(|s| s.stack.as_ref()).flatten().any(|c| c.sound == id)
+    }
+
+    /// Adds a stack of these clips.
+    pub fn add_stack(&mut self, name: &str, icon: &str, clips: Vec<stack::Clip>, extra: &[&str]) -> Sound {
+        let sound = Sound {
+            id: self.new_id(extra),
+            name: name.trim().to_string(),
+            icon: icon.to_string(),
+            file: None,
+            builtin: None,
+            volume: 1.0,
+            level: false,
+            start: 0.0,
+            end: None,
+            folder: None,
+            favorite: false,
+            source: None,
+            stack: Some(clips),
+        };
+        self.sound.push(sound.clone());
+        sound
     }
 
     /// Adds a file in the soundboard folder as a new sound, see [`copy_in`].
@@ -256,6 +291,7 @@ impl Library {
             folder: None,
             favorite: false,
             source: None,
+            stack: None,
         };
         self.sound.push(sound.clone());
         sound
@@ -348,6 +384,7 @@ fn starter_sound(b: &starter::Builtin) -> Sound {
         folder: None,
         favorite: false,
         source: None,
+        stack: None,
     }
 }
 
@@ -393,8 +430,11 @@ fn free_path(dir: &Path, stem: &str, ext: &str) -> PathBuf {
     target
 }
 
-/// Loads the audio of a sound.
+/// Loads the audio of a sound. A stack has none of its own: see [`stack::mix`].
 pub fn load(sound: &Sound) -> anyhow::Result<Arc<SoundData>> {
+    if sound.is_stack() {
+        anyhow::bail!("a stack is mixed from its sounds");
+    }
     if let Some(b) = &sound.builtin {
         return starter::load(b).map(Arc::new).ok_or_else(|| anyhow::anyhow!("{b} is not downloaded yet"));
     }
@@ -908,6 +948,34 @@ mod tests {
         // New IDs skip sounds currently in the undo trash.
         let lib = Library::default();
         assert_eq!(lib.new_id(&["sound-1"]), "sound-2");
+    }
+
+    fn clip_of(lib: &Library, id: &str) -> stack::Clip {
+        lib.find(id).and_then(|s| s.stack.clone()).and_then(|c| c.into_iter().next()).expect("a clip")
+    }
+
+    #[test]
+    fn stacks_are_saved_and_keep_their_sounds() {
+        let mut lib = Library::default();
+        let file = lib.add_file("a.ogg".into(), "A", "dog", &[]).id;
+        let clip = stack::Clip { sound: file.clone(), lane: 1, at: 0.5, from: 0.1, to: 0.9, volume: 0.8 };
+        let id = lib.add_stack("Combo", "clapper-board", vec![clip.clone()], &[]).id;
+        let empty = lib.add_stack("Empty", "clapper-board", Vec::new(), &[]).id;
+        let saved: Library = toml::from_str(&toml::to_string_pretty(&lib).unwrap()).unwrap();
+        assert_eq!(saved.find(&id).unwrap().stack, Some(vec![clip]));
+        assert!(saved.find(&empty).unwrap().is_stack(), "an empty stack stays a stack");
+        assert!(!saved.find(&file).unwrap().is_stack());
+        assert!(load(saved.find(&id).unwrap()).is_err(), "a stack has no audio of its own");
+        // A removed sound keeps its id while a stack uses it: it may come back.
+        let mut lib = Library::default();
+        lib.add_stack(
+            "Combo",
+            "clapper-board",
+            vec![stack::Clip { sound: "sound-2".into(), ..clip_of(&saved, &id) }],
+            &[],
+        );
+        assert!(lib.in_stacks("sound-2"));
+        assert_eq!(lib.new_id(&[]), "sound-3");
     }
 
     #[test]

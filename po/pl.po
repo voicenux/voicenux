@@ -2485,3 +2485,48 @@ msgstr "Nazwa"
 
 msgid "Sorted by name. Pick Your own order to move them."
 msgstr "Posortowane według nazwy. Wybierz „Własna kolejność”, aby je przesunąć."
+
+msgid "New stack"
+msgstr "Nowy miks"
+
+msgid "Put sounds one after another and over each other, on one button"
+msgstr "Dźwięki jeden po drugim i jeden na drugim, na jednym przycisku"
+
+msgid "Stack"
+msgstr "Miks"
+
+msgid "Edit stack"
+msgstr "Edytuj miks"
+
+msgid "Make a stack"
+msgstr "Zrób z nich miks"
+
+msgid "Put them one after another on one button"
+msgstr "Ułóż je jeden po drugim na jednym przycisku"
+
+msgid "Move freely"
+msgstr "Przesuwaj swobodnie"
+
+msgid "Split at the playhead"
+msgstr "Podziel w miejscu głowicy"
+
+msgid "Save the stack"
+msgstr "Zapisz miks"
+
+msgid "Click to add at the playhead, or drag onto a lane."
+msgstr "Kliknij, aby dodać w miejscu głowicy, albo przeciągnij na ścieżkę."
+
+msgid "Add at the playhead"
+msgstr "Dodaj w miejscu głowicy"
+
+msgid "Lanes"
+msgstr "Ścieżki"
+
+msgid "Click a sound on the left, or drag it onto a lane."
+msgstr "Kliknij dźwięk po lewej albo przeciągnij go na ścieżkę."
+
+msgid "Click a sound to change it. Drag its ends to cut it."
+msgstr "Kliknij dźwięk, aby go zmienić. Przeciągnij jego końce, aby go przyciąć."
+
+msgid "Starts at"
+msgstr "Zaczyna się od"

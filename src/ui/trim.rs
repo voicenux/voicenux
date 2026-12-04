@@ -170,7 +170,7 @@ fn seconds(v: f32) -> String {
 
 /// A good step between labels on the ruler, and how many small ticks it has, for `per_second`
 /// points in a second.
-fn ruler_steps(per_second: f32) -> (f32, u32) {
+pub(super) fn ruler_steps(per_second: f32) -> (f32, u32) {
     const STEPS: [(f32, u32); 16] = [
         (0.05, 5),
         (0.1, 5),
@@ -193,7 +193,7 @@ fn ruler_steps(per_second: f32) -> (f32, u32) {
 }
 
 /// A ruler label: "1.5 s", or "1:30" in sounds of a minute or more.
-fn ruler_label(v: f32, step: f32, long: bool) -> String {
+pub(super) fn ruler_label(v: f32, step: f32, long: bool) -> String {
     // As many decimals as the step needs: 0.25 needs two, 0.5 one.
     let decimals = (0..3).find(|d| ((step * 10f32.powi(*d)).fract()).abs() < 1e-3).unwrap_or(2) as usize;
     if long {

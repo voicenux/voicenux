@@ -91,6 +91,7 @@ impl Found {
             folder: None,
             favorite: false,
             source: Some(source.to_string()),
+            stack: None,
         };
         let gone = self.put(sound.clone());
         for s in &gone {
@@ -124,6 +125,7 @@ mod tests {
             folder: None,
             favorite: false,
             source: Some(format!("https://www.myinstants.com/media/sounds/{id}.mp3")),
+            stack: None,
         }
     }
 

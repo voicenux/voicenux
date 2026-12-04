@@ -21,6 +21,7 @@ pub enum Dialog {
     Ai(super::ai::Offer),
     FindVoices(Box<super::find_voices::FindVoices>),
     Trim(Box<super::trim::Trim>),
+    Stack(Box<super::stack::Stack>),
     Picture(super::emoji_picker::Picker),
     SoundEdit(super::soundboard::SoundEdit),
     /// The effects to add to a voice of your own, by its id.
@@ -73,6 +74,7 @@ pub fn closed(s: &mut Ui, d: Dialog) {
         }
         Dialog::Welcome(w) => super::onboarding::closed(s, w),
         Dialog::Trim(tr) => super::trim::closed(s, *tr),
+        Dialog::Stack(sk) => super::stack::closed(s, *sk),
         Dialog::Picture(_) => s.pics.drop_small(),
         Dialog::FindVoices(_) => s.st.stop_preview(),
         Dialog::SoundEdit(e) => super::soundboard::edit_closed(s, e),
@@ -94,6 +96,7 @@ pub fn on_key(s: &mut Ui, ev: &KeyEvent, tx: &mut Tx) -> bool {
             true
         }
         Some(Dialog::Trim(_)) => super::trim::on_key(s, ev, tx),
+        Some(Dialog::Stack(_)) => super::stack::on_key(s, ev, tx),
         Some(Dialog::Welcome(_)) => false,
         Some(_) if matches!(ev.key, Key::Escape) => {
             s.close_dialog();
@@ -132,6 +135,7 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>, p: &Pal, d: &Dialog, i: usize, size: (f32, 
         Dialog::Ai(o) => super::ai::view(s, cx, p, o, &key),
         Dialog::FindVoices(f) => super::find_voices::view(s, cx, p, f, &key, size),
         Dialog::Trim(tr) => super::trim::view(s, cx, p, tr, &key, size),
+        Dialog::Stack(sk) => super::stack::view(s, cx, p, sk, &key, size),
         Dialog::Picture(pk) => super::emoji_picker::view(s, cx, p, pk, &key),
         Dialog::SoundEdit(e) => super::soundboard::edit_view(s, p, e, &key, size.1 * 0.9),
         Dialog::Effects(id) => super::voicelab::effects_view(s, p, id, &key, size.1 * 0.9),

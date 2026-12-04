@@ -237,6 +237,9 @@ fn header(s: &Ui, p: &Pal) -> El {
             s.st.stop_preview();
         }
     });
+    let new_stack = widgets::button(p, "new-stack", Some("chart-gantt"), t("New stack"), Kind::Normal)
+        .help(t("Put sounds one after another and over each other, on one button").to_string())
+        .on_press(|s: &mut Ui| super::stack::open_new(s, &[]));
     row()
         .key("sound-tools")
         .h(64.0)
@@ -245,6 +248,7 @@ fn header(s: &Ui, p: &Pal) -> El {
         .center_y()
         .child(search)
         .child(find)
+        .child(new_stack)
         .child(el().grow(1.0).h_full().window_drag())
 }
 
@@ -383,6 +387,16 @@ fn face(s: &Ui, p: &Pal, x: &Sound, shown_ids: &[String], first: bool) -> El {
     // Top left: a mark when it is cut. A check takes its place while picked.
     if picked {
         card = card.child(board::check_mark(p));
+    } else if x.is_stack() {
+        card = card.child(
+            el().absolute(10.0, 10.0)
+                .size(22.0, 22.0)
+                .radius(11.0)
+                .center()
+                .fill(p.well)
+                .help(t("Stack").to_string())
+                .child(icons::line("chart-gantt", 12.0, p.dim)),
+        );
     } else if x.is_trimmed() {
         card = card.child(
             el().absolute(10.0, 10.0)
@@ -471,6 +485,7 @@ fn free_menu(s: &mut Ui, at: At) {
     }
     items.push(Item::Separator);
     items.push(Item::new("plus", t("Add audio files"), |_s, tx| add_files(tx)));
+    items.push(Item::new("chart-gantt", t("New stack"), |s, _| super::stack::open_new(s, &[])));
     items.push(Item::new("search", t("Find sounds"), |s, _| {
         s.sounds.find_open = true;
         s.sounds.find.opened(&s.st);
@@ -497,6 +512,13 @@ fn picks_bar(s: &Ui, p: &Pal) -> El {
             .on_press(|s: &mut Ui| pick_all(s)),
         widgets::button(p, "picks-move", Some("folder"), t("Move to folder"), Kind::Normal)
             .on_press(|s: &mut Ui| board::move_to_menu(s, Shelf::Sounds, At::Below("picks-move".into()))),
+        widgets::button(p, "picks-stack", Some("chart-gantt"), t("Make a stack"), Kind::Normal)
+            .help(t("Put them one after another on one button").to_string())
+            .on_press(|s: &mut Ui| {
+                let ids = s.sounds.board.in_order(&s.st, Shelf::Sounds);
+                s.sounds.board.picks.clear();
+                super::stack::open_new(s, &ids);
+            }),
         widgets::button(p, "picks-delete", Some("trash-2"), t("Delete"), Kind::Danger).on_press(|s: &mut Ui| {
             delete_picks(s);
         }),
@@ -773,14 +795,22 @@ pub fn edit_view(s: &Ui, p: &Pal, e: &SoundEdit, key: &str, max_h: f32) -> El {
                     s.st.set_sound_volume(&id_vol, v)
                 })),
         )
-        .child(
+        .child(if x.is_stack() {
+            widgets::button(p, "edit-stack", Some("chart-gantt"), t("Edit stack"), Kind::Normal)
+                .w_full()
+                .h(42.0)
+                .on_press(move |s: &mut Ui| {
+                    s.close_dialog();
+                    super::stack::open(s, &id_trim);
+                })
+        } else {
             widgets::button(p, "edit-trim", Some("scissors"), t("Trim sound"), Kind::Normal).w_full().h(42.0).on_press(
                 move |s: &mut Ui| {
                     s.close_dialog();
                     super::trim::open(s, &id_trim);
                 },
-            ),
-        )
+            )
+        })
         .child(keys::button(s, p, &format!("sound:{}", x.id), &t_dyn(&x.name)).w_full())
         .child(
             widgets::button(p, "edit-remove", Some("trash-2"), t("Remove"), Kind::Danger).w_full().h(42.0).on_press(

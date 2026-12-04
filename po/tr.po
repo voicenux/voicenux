@@ -2485,3 +2485,48 @@ msgstr "Ad"
 
 msgid "Sorted by name. Pick Your own order to move them."
 msgstr "Ada göre sıralı. Taşımak için “Kendi sıran”ı seç."
+
+msgid "New stack"
+msgstr "Yeni miks"
+
+msgid "Put sounds one after another and over each other, on one button"
+msgstr "Ses efektleri art arda ve üst üste, tek bir düğmede"
+
+msgid "Stack"
+msgstr "Miks"
+
+msgid "Edit stack"
+msgstr "Miksi düzenle"
+
+msgid "Make a stack"
+msgstr "Miks yap"
+
+msgid "Put them one after another on one button"
+msgstr "Art arda tek bir düğmeye koy"
+
+msgid "Move freely"
+msgstr "Serbestçe taşı"
+
+msgid "Split at the playhead"
+msgstr "İmleçte böl"
+
+msgid "Save the stack"
+msgstr "Miksi kaydet"
+
+msgid "Click to add at the playhead, or drag onto a lane."
+msgstr "İmlece eklemek için tıkla ya da bir kanala sürükle."
+
+msgid "Add at the playhead"
+msgstr "İmlece ekle"
+
+msgid "Lanes"
+msgstr "Kanallar"
+
+msgid "Click a sound on the left, or drag it onto a lane."
+msgstr "Soldaki bir ses efektine tıkla ya da onu bir kanala sürükle."
+
+msgid "Click a sound to change it. Drag its ends to cut it."
+msgstr "Değiştirmek için bir ses efektine tıkla. Kırpmak için uçlarını sürükle."
+
+msgid "Starts at"
+msgstr "Başlangıç"

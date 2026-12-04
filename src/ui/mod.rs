@@ -18,6 +18,7 @@ pub mod pics;
 pub mod settings;
 pub mod sidebar;
 pub mod soundboard;
+pub mod stack;
 pub mod theme;
 pub mod tour;
 pub mod trim;
@@ -476,6 +477,7 @@ pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
             || ai::busy()
             || find_voices::busy(s)
             || trim::busy(s)
+            || stack::busy(s)
             || downloading
         {
             let d = Duration::from_millis(100);
@@ -485,6 +487,7 @@ pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
     dirty |= s.sounds.find.poll(&s.st);
     dirty |= ai::poll(s);
     dirty |= trim::poll(s);
+    dirty |= stack::poll(s);
     // The editor of Voicelab shows a voice of your own, with its name in the field.
     if s.page == Page::Voicelab {
         let st = s.st.clone();

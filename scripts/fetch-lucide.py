@@ -26,7 +26,7 @@ NAMES = """
     upload undo-2 redo-2 copy external-link info mic-off volume-x arrow-down-a-z list-ordered
     grip-vertical pencil music arrow-up arrow-down image-plus file-up audio-lines circle-help
     zoom-in zoom-out repeat layers wand-sparkles circle-stop house list-checks hard-drive
-    keyboard-music log-out power trophy radio-tower
+    keyboard-music log-out power trophy radio-tower chart-gantt
 """.split()
 NUM = r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?"
 
