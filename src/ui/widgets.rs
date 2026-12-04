@@ -421,7 +421,7 @@ pub fn search_field(
     on_submit: impl Fn(&mut Ui, &mut Tx) + 'static,
 ) -> El {
     let empty = edit.text.is_empty();
-    let field = text_input(edit, ty::BODY)
+    let field = input(p, edit, ty::BODY)
         .key(format!("{key}-field"))
         .single_line()
         .label(placeholder.to_string())
@@ -826,6 +826,33 @@ pub fn scrim(p: &Pal, i: usize) -> El {
         .fill(p.scrim)
         .transition(Transition::opacity())
 }
+
+/// A text field. Its caret is ours, see [`caret`]: Rune's own does not blink.
+pub fn input(p: &Pal, edit: &TextEdit, font: rune::TextStyle) -> El {
+    text_input(edit, font).caret(Color::TRANSPARENT, p.text.alpha(0.2))
+}
+
+/// The caret of the focused text field, in window points: it fades out and in. Each move makes
+/// it new, so it starts solid and stays on while you type.
+pub fn caret(p: &Pal, [x, y, w, h]: [f32; 4]) -> El {
+    el().key(format!("vn-caret-{}-{}-{}", x.round(), y.round(), h.round()))
+        .absolute(x, y)
+        .size(w.max(1.5), h)
+        .radius(1.0)
+        .fill(p.text)
+        .inert()
+        .a11y_hidden()
+        .sequence(rune::Sequence::new(BLINK).repeating())
+}
+
+/// How the caret blinks: on, a soft fade out, off, a soft fade in.
+const BLINK: &[rune::Beat] = &[
+    rune::Beat::new(0.0).opacity(1.0),
+    rune::Beat::new(0.5).opacity(1.0),
+    rune::Beat::new(0.7).opacity(0.0).easing(rune::Easing::EASE_IN_OUT),
+    rune::Beat::new(0.95).opacity(0.0),
+    rune::Beat::new(1.15).opacity(1.0).easing(rune::Easing::EASE_IN_OUT),
+];
 
 /// The title row of a dialog, with a close button.
 pub fn dialog_title(p: &Pal, title: &str, close: impl Fn(&mut Ui) + 'static) -> El {

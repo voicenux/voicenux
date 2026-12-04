@@ -1,6 +1,6 @@
 //! Voicelab: build your own voices from effect blocks.
 
-use rune::{Cx, El, FileDialogOptions, ScrollSpec, TextEdit, Transition, Tx, col, el, row, text, text_input};
+use rune::{Cx, El, FileDialogOptions, ScrollSpec, TextEdit, Transition, Tx, col, el, row, text};
 
 use super::dialogs::Dialog;
 use super::theme::{Pal, motion, ty};
@@ -340,7 +340,7 @@ fn editor(s: &Ui, cx: &mut Cx<Ui>, p: &Pal, v: &Voice) -> El {
             let id = id_pic.clone();
             super::emoji_picker::open(s, move |s: &mut Ui, name: &str| edit(&s.st, &id, |v| v.icon = name.to_string()));
         });
-    let name = text_input(&s.lab.name, ty::TITLE)
+    let name = widgets::input(p, &s.lab.name, ty::TITLE)
         .key("lab-name")
         .single_line()
         .label(t("Name of the voice").to_string())
@@ -354,7 +354,7 @@ fn editor(s: &Ui, cx: &mut Cx<Ui>, p: &Pal, v: &Voice) -> El {
                 save_name(s);
             }
         });
-    let about = text_input(&s.lab.about, ty::BODY)
+    let about = widgets::input(p, &s.lab.about, ty::BODY)
         .key("lab-about")
         .single_line()
         .label(t("Short description (optional)").to_string())
@@ -572,7 +572,7 @@ pub fn effects_view(s: &Ui, p: &Pal, id: &str, key: &str, max_h: f32) -> El {
         words.iter().all(|w| text.contains(w.as_str()))
     };
     let id_owned = id.to_string();
-    let field = text_input(&s.lab.search, ty::BODY)
+    let field = widgets::input(p, &s.lab.search, ty::BODY)
         .key("effect-search")
         .single_line()
         .label(t("Search effects").to_string())

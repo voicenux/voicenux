@@ -6,7 +6,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
-use rune::{Cx, El, ScrollSpec, TextEdit, Transition, Tx, col, el, row, text, text_input};
+use rune::{Cx, El, ScrollSpec, TextEdit, Transition, Tx, col, el, row, text};
 
 use super::dialogs::Dialog;
 use super::theme::{Pal, motion, ty};
@@ -275,7 +275,7 @@ fn error_text(e: hub::Error) -> &'static str {
 
 pub fn view(s: &Ui, _cx: &mut Cx<Ui>, p: &Pal, f: &FindVoices, key: &str, size: (f32, f32)) -> El {
     let close = |s: &mut Ui| s.close_dialog();
-    let field = text_input(&f.search, ty::BODY)
+    let field = widgets::input(p, &f.search, ty::BODY)
         .key("fv-search")
         .single_line()
         .label(t("Search Hugging Face").to_string())

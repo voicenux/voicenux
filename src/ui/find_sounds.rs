@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
-use rune::{Color, Cx, El, ScrollSpec, TextEdit, Transition, Tx, col, el, row, text, text_input};
+use rune::{Color, Cx, El, ScrollSpec, TextEdit, Transition, Tx, col, el, row, text};
 
 use super::theme::{Pal, motion, ty};
 use super::widgets::{self, At, Bouncy, Item};
@@ -569,7 +569,7 @@ impl Finder {
 /// The panel on the right of the soundboard.
 pub fn panel(s: &Ui, _cx: &mut Cx<Ui>, p: &Pal) -> El {
     let f = &s.sounds.find;
-    let field = text_input(&f.query, ty::BODY)
+    let field = widgets::input(p, &f.query, ty::BODY)
         .key("find-field")
         .single_line()
         .label(t("Search MyInstants").to_string())

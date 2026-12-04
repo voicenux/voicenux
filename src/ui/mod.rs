@@ -728,6 +728,10 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
     for (i, d) in s.dialogs.iter().enumerate() {
         root = root.child(widgets::scrim(&p, i)).child(dialogs::view(s, cx, &p, d, i, size));
     }
+    // The caret of the focused field, on top: ours, so it can fade in and out.
+    if let Some(at) = cx.caret("vn-root") {
+        root = root.child(widgets::caret(&p, at));
+    }
     root
 }
 

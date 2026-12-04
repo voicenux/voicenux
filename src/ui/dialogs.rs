@@ -374,7 +374,7 @@ fn folder_name(p: &Pal, f: &FolderName) -> El {
         }
         s.dialogs.pop();
     }
-    let input = rune::text_input(&f.name, ty::BODY)
+    let input = widgets::input(p, &f.name, ty::BODY)
         .key("folder-name-field")
         .single_line()
         .label(t("Folder name").to_string())

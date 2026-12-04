@@ -929,7 +929,7 @@ fn title(s: &Ui, p: &Pal, sk: &Stack) -> El {
                 }
             });
         });
-    let name = rune::text_input(&sk.name, ty::LABEL)
+    let name = widgets::input(p, &sk.name, ty::LABEL)
         .key("stack-name")
         .single_line()
         .label(t("Name").to_string())

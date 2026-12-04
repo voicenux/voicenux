@@ -3,7 +3,7 @@
 
 use std::rc::Rc;
 
-use rune::{Cx, El, GrowthSpec, ScrollSpec, TextEdit, Tx, col, el, row, text, text_input};
+use rune::{Cx, El, GrowthSpec, ScrollSpec, TextEdit, Tx, col, el, row, text};
 
 use super::dialogs::Dialog;
 use super::theme::{Pal, ty};
@@ -51,7 +51,7 @@ fn pick(s: &mut Ui, id: &str) {
 
 pub fn view(_s: &Ui, _cx: &mut Cx<Ui>, p: &Pal, pk: &Picker, key: &str) -> El {
     let close = |s: &mut Ui| s.close_dialog();
-    let field = text_input(&pk.search, ty::BODY)
+    let field = widgets::input(p, &pk.search, ty::BODY)
         .key("emoji-search")
         .single_line()
         .label(t("Search emojis").to_string())

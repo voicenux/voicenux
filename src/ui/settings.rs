@@ -2,7 +2,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use rune::{Cx, El, ScrollSpec, TextEdit, Transition, Tx, col, el, row, text, text_input};
+use rune::{Cx, El, ScrollSpec, TextEdit, Transition, Tx, col, el, row, text};
 
 use super::dialogs::{Confirm, Dialog};
 use super::theme::{Pal, motion, ty};
@@ -87,7 +87,7 @@ pub fn value_field(
             .fill(p.well)
             .border(1.0, p.accent)
             .child(
-                text_input(&s.typing_edit, ty::NUMBER)
+                widgets::input(p, &s.typing_edit, ty::NUMBER)
                     .key(format!("{key}-input"))
                     .single_line()
                     .label(shown.clone())

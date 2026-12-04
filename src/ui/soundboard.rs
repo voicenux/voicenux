@@ -769,7 +769,7 @@ pub fn edit_view(s: &Ui, p: &Pal, e: &SoundEdit, key: &str, max_h: f32) -> El {
                 }
             });
         });
-    let name = rune::text_input(&e.name, ty::BODY)
+    let name = widgets::input(p, &e.name, ty::BODY)
         .key("edit-name")
         .single_line()
         .label(t("Name").to_string())

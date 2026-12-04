@@ -88,7 +88,9 @@
   a violet to pink gradient were tried and dropped again. No wiggle animations. Do not redesign
   without being asked.
 - The building blocks are in `ui/widgets.rs` (buttons, pills, switches, sliders, the search
-  field, menus, dialogs, notes) and the colors in `ui/theme.rs`. Use them, not new looks.
+  field, menus, dialogs, notes) and the colors in `ui/theme.rs`. Use them, not new looks. Text
+  fields are `widgets::input`: Rune's caret does not blink, so it is hidden and `widgets::caret`
+  draws one that fades.
 - Motion lives in `theme::motion` (springs, page and card transitions, the grid wave);
   `widgets::lift` grows cards under the pointer. Give siblings keys when a child may come
   before them, or they fade in again. Rune plays the exit of what is removed, not of what is in
