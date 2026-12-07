@@ -319,16 +319,18 @@ pub fn slider(
         .linear_gradient(PI / 2.0, [(0.0, p.grad[0]), (1.0, p.grad[1].mix(p.grad[2], 0.4))])
         .child(halo)
         .child(knob);
-    let mut track = el().key("track").w_full().h(6.0).radius(3.0).fill(p.well).child(fill);
+    // Notches go first and end where the knob does, so the knob hides the one it sits on.
+    let mut track = el().key("track").w_full().h(6.0).radius(3.0).fill(p.well);
     for n in notches {
         track = track.child(
-            el().absolute(0.0, 10.0)
+            el().absolute(0.0, 9.0)
                 .w_frac(n.clamp(0.0, 1.0))
                 .h(4.0)
                 .child(el().pin(None, Some(0.0), Some(-0.5), None).size(1.0, 4.0).fill(p.faint).a11y_hidden())
                 .a11y_hidden(),
         );
     }
+    let track = track.child(fill);
     let (drag_f, step_f) = (on_change.clone(), on_change);
     let start = Rc::new(Cell::new(frac));
     let live = Rc::new(Cell::new(frac));
