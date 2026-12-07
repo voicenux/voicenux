@@ -23,8 +23,7 @@
 </p>
 
 <p align="center">
-  <img width="720" src="res/voices.png" alt="Voicenux with the Baby voice selected: a grid of voice cards, the voice with its pitch settings on the right, and the switches for voice changer, hear myself and background at the bottom">
-  <img width="720" src="res/soundboard.png" alt="The soundboard with a Memes folder and sound pads; Drum Roll and Applause are playing and show their progress on their frame. Under the sounds, a bar with their volume, Hear them myself, the play modes and Stop all. On the right, Find sounds with a microphone button next to its search lists applause sounds from MyInstants with their likes and views">
+  <img width="720" src="res/demo.webp" alt="A short demo of Voicenux: the Sci-fi voices, a click on Robot and then Alien, a sound and a stack playing on the soundboard, a search for bruh on MyInstants, and Drum Roll fading out in the Sound editor">
 </p>
 
 ## Install
