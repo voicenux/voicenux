@@ -92,6 +92,11 @@ impl Found {
             favorite: false,
             source: Some(source.to_string()),
             stack: None,
+            fade_in: 0.0,
+            fade_out: 0.0,
+            volume_line: Vec::new(),
+            speed: 1.0,
+            reverse: false,
         };
         let gone = self.put(sound.clone());
         for s in &gone {
@@ -126,6 +131,11 @@ mod tests {
             favorite: false,
             source: Some(format!("https://www.myinstants.com/media/sounds/{id}.mp3")),
             stack: None,
+            fade_in: 0.0,
+            fade_out: 0.0,
+            volume_line: Vec::new(),
+            speed: 1.0,
+            reverse: false,
         }
     }
 

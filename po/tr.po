@@ -1592,9 +1592,6 @@ msgstr "{} artık soundboard’unda"
 msgid "That did not work. Try again."
 msgstr "Olmadı. Tekrar dene."
 
-msgid "Trim sound"
-msgstr "Ses efektini kırp"
-
 msgid "Start"
 msgstr "Başlangıç"
 
@@ -1753,12 +1750,6 @@ msgstr "{} kaldırıldı"
 
 msgid "Add audio files"
 msgstr "Ses dosyası ekle"
-
-msgid "Save the cut"
-msgstr "Kesimi kaydet"
-
-msgid "Trimmed"
-msgstr "Kırpıldı"
 
 msgid "Zoom in"
 msgstr "Yakınlaştır"
@@ -2530,3 +2521,33 @@ msgstr "Değiştirmek için bir ses efektine tıkla. Kırpmak için uçlarını 
 
 msgid "Starts at"
 msgstr "Başlangıç"
+
+msgid "Fade in"
+msgstr "Yavaş giriş"
+
+msgid "Fade out"
+msgstr "Yavaş çıkış"
+
+msgid "Sound editor"
+msgstr "Ses düzenleyici"
+
+msgid "Backwards"
+msgstr "Tersten"
+
+msgid "Reset volume"
+msgstr "Ses düzeyini sıfırla"
+
+msgid "Double-click"
+msgstr "Çift tıklama"
+
+msgid "Add or remove a volume point"
+msgstr "Ses düzeyi noktası ekle ya da kaldır"
+
+msgid "Edited"
+msgstr "Düzenlendi"
+
+msgid "Drag to fade in"
+msgstr "Yavaş giriş için sürükle"
+
+msgid "Drag to fade out"
+msgstr "Yavaş çıkış için sürükle"

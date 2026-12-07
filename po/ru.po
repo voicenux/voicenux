@@ -1592,9 +1592,6 @@ msgstr "{} теперь в твоём саундборде"
 msgid "That did not work. Try again."
 msgstr "Не получилось. Попробуй ещё раз."
 
-msgid "Trim sound"
-msgstr "Обрезать звук"
-
 msgid "Start"
 msgstr "Начало"
 
@@ -1753,12 +1750,6 @@ msgstr "Удалено: {}"
 
 msgid "Add audio files"
 msgstr "Добавить аудиофайлы"
-
-msgid "Save the cut"
-msgstr "Сохранить обрезку"
-
-msgid "Trimmed"
-msgstr "Обрезано"
 
 msgid "Zoom in"
 msgstr "Увеличить"
@@ -2530,3 +2521,33 @@ msgstr "Нажми на звук, чтобы изменить его. Тяни �
 
 msgid "Starts at"
 msgstr "Начало"
+
+msgid "Fade in"
+msgstr "Нарастание"
+
+msgid "Fade out"
+msgstr "Затухание"
+
+msgid "Sound editor"
+msgstr "Звуковой редактор"
+
+msgid "Backwards"
+msgstr "Задом наперёд"
+
+msgid "Reset volume"
+msgstr "Сбросить громкость"
+
+msgid "Double-click"
+msgstr "Двойной щелчок"
+
+msgid "Add or remove a volume point"
+msgstr "Добавить или убрать точку громкости"
+
+msgid "Edited"
+msgstr "Изменён"
+
+msgid "Drag to fade in"
+msgstr "Потяни для нарастания"
+
+msgid "Drag to fade out"
+msgstr "Потяни для затухания"

@@ -1592,9 +1592,6 @@ msgstr "{} jest teraz na twoim soundboardzie"
 msgid "That did not work. Try again."
 msgstr "Nie udało się. Spróbuj ponownie."
 
-msgid "Trim sound"
-msgstr "Przytnij dźwięk"
-
 msgid "Start"
 msgstr "Początek"
 
@@ -1753,12 +1750,6 @@ msgstr "Usunięto: {}"
 
 msgid "Add audio files"
 msgstr "Dodaj pliki audio"
-
-msgid "Save the cut"
-msgstr "Zapisz przycięcie"
-
-msgid "Trimmed"
-msgstr "Przycięto"
 
 msgid "Zoom in"
 msgstr "Powiększ"
@@ -2530,3 +2521,33 @@ msgstr "Kliknij dźwięk, aby go zmienić. Przeciągnij jego końce, aby go przy
 
 msgid "Starts at"
 msgstr "Zaczyna się od"
+
+msgid "Fade in"
+msgstr "Narastanie"
+
+msgid "Fade out"
+msgstr "Wyciszenie"
+
+msgid "Sound editor"
+msgstr "Edytor dźwięku"
+
+msgid "Backwards"
+msgstr "Od tyłu"
+
+msgid "Reset volume"
+msgstr "Resetuj głośność"
+
+msgid "Double-click"
+msgstr "Podwójne kliknięcie"
+
+msgid "Add or remove a volume point"
+msgstr "Dodaj lub usuń punkt głośności"
+
+msgid "Edited"
+msgstr "Edytowany"
+
+msgid "Drag to fade in"
+msgstr "Przeciągnij, by dodać narastanie"
+
+msgid "Drag to fade out"
+msgstr "Przeciągnij, by dodać wyciszenie"

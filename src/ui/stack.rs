@@ -424,7 +424,8 @@ impl Stack {
     fn add(&mut self, st: &St, id: &str, at: f32, lane: u32) -> bool {
         let Some(sound) = st.sound(id) else { return false };
         let Some(part) = self.part(st, id) else { return false };
-        let (from, to) = if sound.is_trimmed() {
+        // A cut of a sound that plays backwards is a cut of the reversed sound: not this one.
+        let (from, to) = if sound.is_trimmed() && !sound.reverse {
             (sound.start.clamp(0.0, part.length), sound.end.unwrap_or(part.length).clamp(0.0, part.length))
         } else {
             soundboard::audible(&part.data)

@@ -55,8 +55,8 @@ pub fn sections() -> Vec<Section> {
             ],
         ),
         (
-            "scissors",
-            t("Trim sound"),
+            "audio-lines",
+            t("Sound editor"),
             vec![
                 ("Spacebar", t("Listen or pause")),
                 ("← →", t("Move the playhead, Shift for 1 s, Ctrl for 0.01 s")),

@@ -1084,9 +1084,7 @@ impl State {
                 Err(e) => return st.sound_failed(&sound, e),
             };
             // Removed or cut again while it decoded: this audio is not the sound any more.
-            let now = st.sound(&sound.id);
-            let same = |n: &soundboard::Sound| (n.start, n.end, &n.stack) == (sound.start, sound.end, &sound.stack);
-            let Some(now) = now.filter(same) else { return };
+            let Some(now) = st.sound(&sound.id).filter(|n| n.same_audio(&sound)) else { return };
             st.sounds.borrow_mut().insert(now.id.clone(), data.clone());
             st.start_sound(&now, data, mode);
         });
@@ -1392,8 +1390,8 @@ impl State {
         {
             let mut lib = self.library.borrow_mut();
             if let Some(s) = lib.sound.iter_mut().find(|s| s.id == sound.id) {
-                // A new cut needs the audio cut again, a changed stack mixed again.
-                if (s.start, s.end, &s.stack) != (sound.start, sound.end, &sound.stack) {
+                // A new cut or fade needs the audio cut again, a changed stack mixed again.
+                if !s.same_audio(&sound) {
                     self.sounds.borrow_mut().remove(&sound.id);
                 }
                 // The star is set on the pad, not in the editor, which may hold an older copy.

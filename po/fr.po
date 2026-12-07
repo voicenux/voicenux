@@ -1592,9 +1592,6 @@ msgstr "{} est maintenant sur ta soundboard"
 msgid "That did not work. Try again."
 msgstr "Ça n’a pas marché. Réessaie."
 
-msgid "Trim sound"
-msgstr "Rogner le son"
-
 msgid "Start"
 msgstr "Début"
 
@@ -1753,12 +1750,6 @@ msgstr "{} retiré"
 
 msgid "Add audio files"
 msgstr "Ajouter des fichiers audio"
-
-msgid "Save the cut"
-msgstr "Enregistrer la coupe"
-
-msgid "Trimmed"
-msgstr "Rogné"
 
 msgid "Zoom in"
 msgstr "Zoom avant"
@@ -2530,3 +2521,33 @@ msgstr "Clique sur un son pour le modifier. Tire ses bords pour le rogner."
 
 msgid "Starts at"
 msgstr "Commence à"
+
+msgid "Fade in"
+msgstr "Fondu entrant"
+
+msgid "Fade out"
+msgstr "Fondu sortant"
+
+msgid "Sound editor"
+msgstr "Éditeur de son"
+
+msgid "Backwards"
+msgstr "À l’envers"
+
+msgid "Reset volume"
+msgstr "Réinitialiser le volume"
+
+msgid "Double-click"
+msgstr "Double-clic"
+
+msgid "Add or remove a volume point"
+msgstr "Ajouter ou retirer un point de volume"
+
+msgid "Edited"
+msgstr "Modifié"
+
+msgid "Drag to fade in"
+msgstr "Fais glisser pour un fondu entrant"
+
+msgid "Drag to fade out"
+msgstr "Fais glisser pour un fondu sortant"

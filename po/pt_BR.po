@@ -1592,9 +1592,6 @@ msgstr "{} agora está no seu soundboard"
 msgid "That did not work. Try again."
 msgstr "Não deu certo. Tente de novo."
 
-msgid "Trim sound"
-msgstr "Cortar som"
-
 msgid "Start"
 msgstr "Início"
 
@@ -1753,12 +1750,6 @@ msgstr "{} removido"
 
 msgid "Add audio files"
 msgstr "Adicionar arquivos de áudio"
-
-msgid "Save the cut"
-msgstr "Salvar o corte"
-
-msgid "Trimmed"
-msgstr "Cortado"
 
 msgid "Zoom in"
 msgstr "Aproximar"
@@ -2530,3 +2521,33 @@ msgstr "Clique em um som para mudá-lo. Arraste as pontas para cortá-lo."
 
 msgid "Starts at"
 msgstr "Começa em"
+
+msgid "Fade in"
+msgstr "Entrada suave"
+
+msgid "Fade out"
+msgstr "Saída suave"
+
+msgid "Sound editor"
+msgstr "Editor de som"
+
+msgid "Backwards"
+msgstr "De trás pra frente"
+
+msgid "Reset volume"
+msgstr "Redefinir volume"
+
+msgid "Double-click"
+msgstr "Clique duplo"
+
+msgid "Add or remove a volume point"
+msgstr "Adicionar ou remover um ponto de volume"
+
+msgid "Edited"
+msgstr "Editado"
+
+msgid "Drag to fade in"
+msgstr "Arraste para entrada suave"
+
+msgid "Drag to fade out"
+msgstr "Arraste para saída suave"

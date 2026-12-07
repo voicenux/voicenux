@@ -105,6 +105,23 @@ pub struct Sound {
     /// The sounds a stack is made of. None for a sound of its own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stack: Option<Vec<stack::Clip>>,
+    /// How long the start fades in, in seconds.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub fade_in: f32,
+    /// How long the end fades out, in seconds.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub fade_out: f32,
+    /// The volume line of the editor: points of time (seconds) and volume (1 as it is), in order.
+    /// It goes straight from point to point and stays level before the first and after the last.
+    /// Empty for 1 all through.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub volume_line: Vec<[f32; 2]>,
+    /// How fast it plays: above 1 higher and shorter, like a record.
+    #[serde(default = "full", skip_serializing_if = "is_one")]
+    pub speed: f32,
+    /// It plays backwards. Its cut, fades and volume line are times of the reversed sound.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub reverse: bool,
 }
 
 fn full() -> f32 {
@@ -119,6 +136,10 @@ fn is_zero(v: &f32) -> bool {
     *v == 0.0
 }
 
+fn is_one(v: &f32) -> bool {
+    *v == 1.0
+}
+
 impl Sound {
     pub fn is_trimmed(&self) -> bool {
         self.stack.is_none() && (self.start > 0.0 || self.end.is_some())
@@ -126,6 +147,27 @@ impl Sound {
 
     pub fn is_stack(&self) -> bool {
         self.stack.is_some()
+    }
+
+    /// It plays the same audio as `other`: the same cut, stack and edits.
+    pub fn same_audio(&self, other: &Sound) -> bool {
+        let edits = |s: &Sound| (s.start, s.end, s.fade_in, s.fade_out, s.speed, s.reverse);
+        edits(self) == edits(other) && self.stack == other.stack && self.volume_line == other.volume_line
+    }
+
+    /// The editor changed more than its cut: fades, volume line or speed.
+    pub fn is_shaped(&self) -> bool {
+        self.fade_in > 0.0 || self.fade_out > 0.0 || !self.volume_line.is_empty() || self.play_speed() != 1.0
+    }
+
+    /// The editor changed it at all.
+    pub fn is_edited(&self) -> bool {
+        self.is_trimmed() || self.is_shaped() || (self.reverse && !self.is_stack())
+    }
+
+    /// How fast it plays, within [`SPEEDS`].
+    pub fn play_speed(&self) -> f32 {
+        if self.speed.is_finite() && self.speed > 0.0 { self.speed.clamp(SPEEDS.0, SPEEDS.1) } else { 1.0 }
     }
 }
 
@@ -271,6 +313,11 @@ impl Library {
             favorite: false,
             source: None,
             stack: Some(clips),
+            fade_in: 0.0,
+            fade_out: 0.0,
+            volume_line: Vec::new(),
+            speed: 1.0,
+            reverse: false,
         };
         self.sound.push(sound.clone());
         sound
@@ -292,6 +339,11 @@ impl Library {
             favorite: false,
             source: None,
             stack: None,
+            fade_in: 0.0,
+            fade_out: 0.0,
+            volume_line: Vec::new(),
+            speed: 1.0,
+            reverse: false,
         };
         self.sound.push(sound.clone());
         sound
@@ -385,6 +437,11 @@ fn starter_sound(b: &starter::Builtin) -> Sound {
         favorite: false,
         source: None,
         stack: None,
+        fade_in: 0.0,
+        fade_out: 0.0,
+        volume_line: Vec::new(),
+        speed: 1.0,
+        reverse: false,
     }
 }
 
@@ -492,16 +549,109 @@ pub fn level(mut d: SoundData) -> SoundData {
     d
 }
 
-/// What plays of a sound: its cut, or without one, all but the silent edges.
+/// What plays of a sound: its cut, or without one, all but the silent edges, with what the
+/// editor did to it.
 pub fn playable(sound: &Sound, data: Arc<SoundData>) -> Arc<SoundData> {
-    if sound.is_trimmed() {
-        return Arc::new(trim(&data, sound.start, sound.end));
-    }
-    let (start, end) = audible(&data);
-    if start == 0.0 && end == data.frames.len() as f32 / RATE as f32 {
+    let data = if sound.reverse { Arc::new(reversed(&data)) } else { data };
+    let len = data.frames.len() as f32 / RATE as f32;
+    let (start, end) = if sound.is_trimmed() {
+        (sound.start, sound.end.unwrap_or(len))
+    } else {
+        let (start, end) = audible(&data);
+        if start == 0.0 && end == len && !sound.is_shaped() {
+            return data;
+        }
+        (start, end)
+    };
+    let mut cut = trim(&data, start, Some(end));
+    Loudness::new(start, end.min(len), sound.fade_in, sound.fade_out, &sound.volume_line).apply(&mut cut.frames, start);
+    Arc::new(sped(cut, sound.play_speed()))
+}
+
+/// The sound backwards.
+pub fn reversed(data: &SoundData) -> SoundData {
+    SoundData { frames: data.frames.iter().rev().copied().collect() }
+}
+
+/// How fast a sound may play, slowest and fastest.
+pub const SPEEDS: (f32, f32) = (0.25, 4.0);
+
+/// The sound played `speed` times as fast: higher and shorter above 1, like a record.
+pub fn sped(data: SoundData, speed: f32) -> SoundData {
+    if (speed - 1.0).abs() < 1e-3 || !speed.is_finite() || speed <= 0.0 {
         return data;
     }
-    Arc::new(trim(&data, start, Some(end)))
+    let from = (RATE as f32 * speed.clamp(SPEEDS.0, SPEEDS.1)).round() as u32;
+    SoundData { frames: resample(&data.frames, from, RATE) }
+}
+
+/// The loudest a volume line goes, like the volume of a sound.
+pub const LOUDEST: f32 = 2.0;
+
+/// The volume of a volume line at `t`: straight from point to point, level before the first and
+/// after the last, 1 without points.
+pub fn line_level(line: &[[f32; 2]], t: f32) -> f32 {
+    let i = line.partition_point(|p| p[0] <= t);
+    match (i.checked_sub(1).map(|j| line[j]), line.get(i)) {
+        (None, None) => 1.0,
+        (Some(a), None) => a[1],
+        (None, Some(b)) => b[1],
+        (Some(a), Some(b)) => {
+            let f = if b[0] > a[0] { (t - a[0]) / (b[0] - a[0]) } else { 1.0 };
+            a[1] + (b[1] - a[1]) * f
+        }
+    }
+}
+
+/// How loud a fade is at `x`, from 0 at its silent end to 1 where it is done. Slow at first and
+/// at the end, so it sounds smooth.
+pub fn fade_curve(x: f32) -> f32 {
+    0.5 - 0.5 * (std::f32::consts::PI * x.clamp(0.0, 1.0)).cos()
+}
+
+/// How loud a cut is over time: its volume line and fades. Times are seconds of the sound.
+pub struct Loudness<'a> {
+    start: f32,
+    end: f32,
+    fade_in: f32,
+    fade_out: f32,
+    line: &'a [[f32; 2]],
+}
+
+impl<'a> Loudness<'a> {
+    /// Fades longer than the cut shrink to fit it.
+    pub fn new(start: f32, end: f32, fade_in: f32, fade_out: f32, line: &'a [[f32; 2]]) -> Self {
+        let ok = |v: f32| if v.is_finite() { v.max(0.0) } else { 0.0 };
+        let (a, b, len) = (ok(fade_in), ok(fade_out), (end - start).max(0.0));
+        let k = if a + b > len { len / (a + b) } else { 1.0 };
+        Loudness { start, end, fade_in: a * k, fade_out: b * k, line }
+    }
+
+    /// The gain at `t`. Outside the cut nothing changes.
+    pub fn at(&self, t: f32) -> f32 {
+        if t < self.start || t > self.end {
+            return 1.0;
+        }
+        let mut g = line_level(self.line, t).clamp(0.0, LOUDEST);
+        if self.fade_in > 0.0 && t < self.start + self.fade_in {
+            g *= fade_curve((t - self.start) / self.fade_in);
+        }
+        if self.fade_out > 0.0 && t > self.end - self.fade_out {
+            g *= fade_curve((self.end - t) / self.fade_out);
+        }
+        g
+    }
+
+    /// Applies it to `frames` that start at `from` seconds of the sound.
+    pub fn apply(&self, frames: &mut [[f32; 2]], from: f32) {
+        if self.line.is_empty() && self.fade_in <= 0.0 && self.fade_out <= 0.0 {
+            return;
+        }
+        for (i, f) in frames.iter_mut().enumerate() {
+            let g = self.at(from + i as f32 / RATE as f32);
+            *f = f.map(|x| x * g);
+        }
+    }
 }
 
 /// Where a sound starts and ends, in seconds: without the silent edges (under -60 dB), with
@@ -921,6 +1071,52 @@ mod tests {
         // Silent all through: nothing to go by, so all of it.
         let quiet = Arc::new(SoundData { frames: vec![[0.0, 0.0]; 4800] });
         assert_eq!(audible(&quiet), (0.0, 0.1));
+    }
+
+    #[test]
+    fn the_volume_line_goes_from_point_to_point() {
+        let line = [[1.0, 0.2], [2.0, 1.0]];
+        assert_eq!(line_level(&[], 5.0), 1.0);
+        assert_eq!(line_level(&line, 0.0), 0.2);
+        assert_eq!(line_level(&line, 1.5), 0.6);
+        assert_eq!(line_level(&line, 9.0), 1.0);
+        // It plays louder and louder, and backwards and twice as fast it is half as long.
+        let n = RATE as usize * 3;
+        let data = Arc::new(SoundData { frames: vec![[0.5, 0.5]; n] });
+        let mut sound = Library::starter().sound.remove(0);
+        sound.volume_line = line.to_vec();
+        let out = playable(&sound, data.clone());
+        assert!((out.frames[RATE as usize / 2][0] - 0.1).abs() < 0.001);
+        assert!((out.frames[n - 10][0] - 0.5).abs() < 0.001);
+        sound.reverse = true;
+        sound.speed = 2.0;
+        let out = playable(&sound, data);
+        assert!((out.frames.len() as i64 - n as i64 / 2).abs() < 50, "{}", out.frames.len());
+    }
+
+    #[test]
+    fn fades_in_and_out_when_asked() {
+        let n = RATE as usize;
+        let data = Arc::new(SoundData { frames: vec![[0.5, -0.5]; n] });
+        let mut sound = Library::starter().sound.remove(0);
+        let hard = playable(&sound, data.clone());
+        assert_eq!(hard.frames.last(), Some(&[0.5, -0.5]));
+        sound.fade_in = 0.1;
+        sound.fade_out = 0.4;
+        let soft = playable(&sound, data.clone());
+        assert_eq!(soft.frames.len(), n);
+        let (a, b) = (n / 10, n * 4 / 10);
+        // Silent at the start, full after the fade in and before the fade out, half way down in
+        // its middle, silent at the end.
+        assert_eq!(soft.frames[0], [0.0, 0.0]);
+        assert_eq!(soft.frames[a], [0.5, -0.5]);
+        assert_eq!(soft.frames[n - b - 1], [0.5, -0.5]);
+        assert!((soft.frames[n - b / 2][0] - 0.25).abs() < 0.01);
+        assert!(soft.frames.last().unwrap()[0].abs() < 1e-6);
+        // Fades longer than the sound shrink to fit it.
+        let both = Loudness::new(0.0, 1.0, 1.0, 1.0, &[]);
+        assert!(both.at(0.0) < 1e-6 && both.at(1.0) < 1e-6);
+        assert!(both.at(0.5) > 0.99);
     }
 
     #[test]

@@ -510,15 +510,15 @@ fn face(s: &Ui, p: &Pal, x: &Sound, shown_ids: &[String], first: bool) -> El {
                 .help(t("Stack").to_string())
                 .child(icons::line("chart-gantt", 12.0, p.dim)),
         );
-    } else if x.is_trimmed() {
+    } else if x.is_edited() {
         card = card.child(
             el().absolute(10.0, 10.0)
                 .size(22.0, 22.0)
                 .radius(11.0)
                 .center()
                 .fill(p.well)
-                .help(t("Trimmed").to_string())
-                .child(icons::line("scissors", 12.0, p.dim)),
+                .help(t("Edited").to_string())
+                .child(icons::line("audio-lines", 12.0, p.dim)),
         );
     }
     // Top right: the star and the menu.
@@ -920,12 +920,13 @@ pub fn edit_view(s: &Ui, p: &Pal, e: &SoundEdit, key: &str, max_h: f32) -> El {
                     super::stack::open(s, &id_trim);
                 })
         } else {
-            widgets::button(p, "edit-trim", Some("scissors"), t("Trim sound"), Kind::Normal).w_full().h(42.0).on_press(
-                move |s: &mut Ui| {
+            widgets::button(p, "edit-trim", Some("audio-lines"), t("Sound editor"), Kind::Normal)
+                .w_full()
+                .h(42.0)
+                .on_press(move |s: &mut Ui| {
                     s.close_dialog();
                     super::trim::open(s, &id_trim);
-                },
-            )
+                })
         })
         .child(keys::button(s, p, &format!("sound:{}", x.id), &t_dyn(&x.name)).w_full())
         .child(
