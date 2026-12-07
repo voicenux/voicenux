@@ -375,7 +375,7 @@ fn face(s: &Ui, p: &Pal, v: &Voice, shown: &[String], first: bool) -> El {
         .checked(active && on)
         .focusable(true)
         .w_full()
-        .h(156.0)
+        .h(140.0)
         .radius(20.0)
         .fill(p.card)
         .gradient(color.alpha(if p.dark { 0.10 } else { 0.08 }), Color::TRANSPARENT)
