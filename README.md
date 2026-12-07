@@ -23,7 +23,7 @@
 </p>
 
 <p align="center">
-  <img width="720" src="res/demo.webp" alt="A short demo of Voicenux: the Sci-fi voices, a click on Robot and then Alien, a sound and a stack playing on the soundboard, a search for bruh on MyInstants, and Drum Roll fading out in the Sound editor">
+  <img width="720" src="res/demo.webp" alt="A short demo of Voicenux: the logo with its bars moving, then the Sci-fi voices, a click on Robot and then Alien, a sound and a stack playing on the soundboard, a search for bruh on MyInstants, Drum Roll fading out in the Sound editor, and the logo again with the link to GitHub">
 </p>
 
 ## Install
