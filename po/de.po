@@ -2551,3 +2551,78 @@ msgstr "Ziehen zum Einblenden"
 
 msgid "Drag to fade out"
 msgstr "Ziehen zum Ausblenden"
+
+msgid "Load a backup"
+msgstr "Backup laden"
+
+msgid "Backups of Voicenux"
+msgstr "Backups von Voicenux"
+
+msgid "This backup is from a newer Voicenux. Update Voicenux first."
+msgstr "Dieses Backup ist von einem neueren Voicenux. Aktualisiere Voicenux zuerst."
+
+msgid "{} is not a backup of Voicenux"
+msgstr "{} ist kein Backup von Voicenux"
+
+msgid "Your own voices, changed voices, favorites and folders."
+msgstr "Deine eigenen Stimmen, geänderte Stimmen, Favoriten und Ordner."
+
+msgid "All sounds of the soundboard, with folders, stacks and cuts."
+msgstr "Alle Sounds des Soundboards, mit Ordnern, Stapeln und Schnitten."
+
+msgid "Microphone, headphones, look, shortcuts and everything else in Settings."
+msgstr "Mikrofon, Kopfhörer, Aussehen, Tastenkürzel und alles andere aus den Einstellungen."
+
+msgid "None of your own"
+msgstr "Keine eigenen"
+
+msgid "1 of your own"
+msgstr "1 eigene"
+
+msgid "{} of your own"
+msgstr "{} eigene"
+
+msgid "Keep it safe, or load it on another computer."
+msgstr "Bewahr es gut auf oder lade es auf einem anderen Computer."
+
+msgid "Save…"
+msgstr "Speichern…"
+
+msgid "Save a backup"
+msgstr "Backup speichern"
+
+msgid "AI voices and speech recognition are not in it. They download again."
+msgstr "KI-Stimmen und die Spracherkennung sind nicht dabei. Sie werden neu heruntergeladen."
+
+msgid "Saving the backup…"
+msgstr "Backup wird gespeichert…"
+
+msgid "{}, made with Voicenux {}."
+msgstr "{}, erstellt mit Voicenux {}."
+
+msgid "Load"
+msgstr "Laden"
+
+msgid "What you pick takes the place of what you have now."
+msgstr "Was du auswählst, ersetzt das, was du jetzt hast."
+
+msgid "Loading the backup…"
+msgstr "Backup wird geladen…"
+
+msgid "The backup is loaded"
+msgstr "Das Backup ist geladen"
+
+msgid "Could not load the backup"
+msgstr "Das Backup konnte nicht geladen werden"
+
+msgid "Backup"
+msgstr "Backup"
+
+msgid "Your voices, sounds and settings in one file. For a backup, or for another computer."
+msgstr "Deine Stimmen, Sounds und Einstellungen in einer Datei. Als Backup oder für einen anderen Computer."
+
+msgid "You pick what goes in it."
+msgstr "Du wählst, was hineinkommt."
+
+msgid "You pick what of it to take."
+msgstr "Du wählst, was du davon übernimmst."

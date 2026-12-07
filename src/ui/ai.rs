@@ -138,7 +138,7 @@ impl Meter {
 }
 
 /// "850 MB" or "3.4 GB", with a comma where the language writes one.
-fn size(bytes: u64) -> String {
+pub fn size(bytes: u64) -> String {
     let text = if bytes < 1_000_000_000 {
         format!("{} MB", bytes / 1_000_000)
     } else {

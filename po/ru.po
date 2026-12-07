@@ -2551,3 +2551,78 @@ msgstr "Потяни для нарастания"
 
 msgid "Drag to fade out"
 msgstr "Потяни для затухания"
+
+msgid "Load a backup"
+msgstr "Загрузить резервную копию"
+
+msgid "Backups of Voicenux"
+msgstr "Резервные копии Voicenux"
+
+msgid "This backup is from a newer Voicenux. Update Voicenux first."
+msgstr "Эта резервная копия из более новой версии Voicenux. Сначала обнови Voicenux."
+
+msgid "{} is not a backup of Voicenux"
+msgstr "{} не является резервной копией Voicenux"
+
+msgid "Your own voices, changed voices, favorites and folders."
+msgstr "Твои собственные голоса, изменённые голоса, избранное и папки."
+
+msgid "All sounds of the soundboard, with folders, stacks and cuts."
+msgstr "Все звуки саундборда с папками, миксами и обрезкой."
+
+msgid "Microphone, headphones, look, shortcuts and everything else in Settings."
+msgstr "Микрофон, наушники, внешний вид, горячие клавиши и всё остальное из настроек."
+
+msgid "None of your own"
+msgstr "Своих нет"
+
+msgid "1 of your own"
+msgstr "Своих: 1"
+
+msgid "{} of your own"
+msgstr "Своих: {}"
+
+msgid "Keep it safe, or load it on another computer."
+msgstr "Храни её в надёжном месте или загрузи на другом компьютере."
+
+msgid "Save…"
+msgstr "Сохранить…"
+
+msgid "Save a backup"
+msgstr "Сохранить резервную копию"
+
+msgid "AI voices and speech recognition are not in it. They download again."
+msgstr "ИИ-голосов и распознавания речи в ней нет. Они скачаются заново."
+
+msgid "Saving the backup…"
+msgstr "Сохраняю резервную копию…"
+
+msgid "{}, made with Voicenux {}."
+msgstr "{}, создана в Voicenux {}."
+
+msgid "Load"
+msgstr "Загрузить"
+
+msgid "What you pick takes the place of what you have now."
+msgstr "Выбранное заменит то, что у тебя есть сейчас."
+
+msgid "Loading the backup…"
+msgstr "Загружаю резервную копию…"
+
+msgid "The backup is loaded"
+msgstr "Резервная копия загружена"
+
+msgid "Could not load the backup"
+msgstr "Не удалось загрузить резервную копию"
+
+msgid "Backup"
+msgstr "Резервная копия"
+
+msgid "Your voices, sounds and settings in one file. For a backup, or for another computer."
+msgstr "Твои голоса, звуки и настройки в одном файле. Для резервной копии или для другого компьютера."
+
+msgid "You pick what goes in it."
+msgstr "Ты выбираешь, что в неё войдёт."
+
+msgid "You pick what of it to take."
+msgstr "Ты выбираешь, что из неё взять."

@@ -2551,3 +2551,78 @@ msgstr "Yavaş giriş için sürükle"
 
 msgid "Drag to fade out"
 msgstr "Yavaş çıkış için sürükle"
+
+msgid "Load a backup"
+msgstr "Yedek yükle"
+
+msgid "Backups of Voicenux"
+msgstr "Voicenux yedekleri"
+
+msgid "This backup is from a newer Voicenux. Update Voicenux first."
+msgstr "Bu yedek daha yeni bir Voicenux'tan. Önce Voicenux'u güncelle."
+
+msgid "{} is not a backup of Voicenux"
+msgstr "{} bir Voicenux yedeği değil"
+
+msgid "Your own voices, changed voices, favorites and folders."
+msgstr "Kendi seslerin, değiştirilmiş sesler, favoriler ve klasörler."
+
+msgid "All sounds of the soundboard, with folders, stacks and cuts."
+msgstr "Soundboard'daki tüm ses efektleri; klasörler, miksler ve kırpmalarla birlikte."
+
+msgid "Microphone, headphones, look, shortcuts and everything else in Settings."
+msgstr "Mikrofon, kulaklık, görünüm, kısayollar ve Ayarlar'daki diğer her şey."
+
+msgid "None of your own"
+msgstr "Kendine ait yok"
+
+msgid "1 of your own"
+msgstr "Kendine ait: 1"
+
+msgid "{} of your own"
+msgstr "Kendine ait: {}"
+
+msgid "Keep it safe, or load it on another computer."
+msgstr "Güvenli bir yerde sakla ya da başka bir bilgisayarda yükle."
+
+msgid "Save…"
+msgstr "Kaydet…"
+
+msgid "Save a backup"
+msgstr "Yedek kaydet"
+
+msgid "AI voices and speech recognition are not in it. They download again."
+msgstr "Yapay zekâ sesleri ve konuşma tanıma içinde değil. Yeniden indirilirler."
+
+msgid "Saving the backup…"
+msgstr "Yedek kaydediliyor…"
+
+msgid "{}, made with Voicenux {}."
+msgstr "{}, Voicenux {} ile yapıldı."
+
+msgid "Load"
+msgstr "Yükle"
+
+msgid "What you pick takes the place of what you have now."
+msgstr "Seçtiklerin, şu an sahip olduklarının yerini alır."
+
+msgid "Loading the backup…"
+msgstr "Yedek yükleniyor…"
+
+msgid "The backup is loaded"
+msgstr "Yedek yüklendi"
+
+msgid "Could not load the backup"
+msgstr "Yedek yüklenemedi"
+
+msgid "Backup"
+msgstr "Yedek"
+
+msgid "Your voices, sounds and settings in one file. For a backup, or for another computer."
+msgstr "Seslerin, ses efektlerin ve ayarların tek bir dosyada. Yedek için ya da başka bir bilgisayar için."
+
+msgid "You pick what goes in it."
+msgstr "İçine ne gireceğini sen seçersin."
+
+msgid "You pick what of it to take."
+msgstr "Ondan neyi alacağını sen seçersin."

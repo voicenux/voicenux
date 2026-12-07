@@ -66,6 +66,8 @@
   `src/names.rs`, in every language. While an app listens, others do not hear you (`quiet`
   in `src/audio/rt.rs`). `find-sound` picks the sound with the most likes on MyInstants and
   keeps it off the soundboard (`src/soundboard/found.rs`, the last 50 used).
+- `src/backup.rs` puts voices, sounds and settings into one zip (Settings → Backup) and loads it
+  back. AI models and the speech model stay out, they download again.
 - Users never touch a config file. Every option has a place in the app, `src/config.rs` only
   stores it. Options for tinkerers and experiments are switches in **Advanced settings**
   (`src/ui/advanced.rs`, like the flags of a browser): one line in `FLAGS` each, not in Settings.

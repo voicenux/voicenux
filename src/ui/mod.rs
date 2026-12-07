@@ -3,6 +3,7 @@
 
 pub mod advanced;
 pub mod ai;
+pub mod backup;
 pub mod board;
 pub mod bottombar;
 pub mod dialogs;

@@ -27,6 +27,8 @@ pub enum Dialog {
     /// The effects to add to a voice of your own, by its id.
     Effects(String),
     Confirm(Confirm),
+    SaveBackup(super::backup::Save),
+    LoadBackup(super::backup::Load),
 }
 
 /// A question with a red answer, like removing the AI engine.
@@ -139,6 +141,8 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>, p: &Pal, d: &Dialog, i: usize, size: (f32, 
         Dialog::Picture(pk) => super::emoji_picker::view(s, cx, p, pk, &key),
         Dialog::SoundEdit(e) => super::soundboard::edit_view(s, p, e, &key, size.1 * 0.9),
         Dialog::Effects(id) => super::voicelab::effects_view(s, p, id, &key, size.1 * 0.9),
+        Dialog::SaveBackup(d) => super::backup::save_view(s, p, d, &key, size.1 * 0.9),
+        Dialog::LoadBackup(d) => super::backup::load_view(p, d, &key, size.1 * 0.9),
     }
 }
 

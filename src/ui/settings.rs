@@ -661,6 +661,32 @@ pub fn view(s: &Ui, _cx: &mut Cx<Ui>, p: &Pal) -> El {
             link_row(p, "set-about", t("About Voicenux"), "", None, |s: &mut Ui, _| s.open_dialog(Dialog::About)),
         ],
     );
+    let backup = group(
+        p,
+        "backup",
+        "archive",
+        t("Backup"),
+        t("Your voices, sounds and settings in one file. For a backup, or for another computer."),
+        None,
+        vec![
+            link_row(
+                p,
+                "set-backup-save",
+                t("Save a backup"),
+                t("You pick what goes in it."),
+                None,
+                |s: &mut Ui, _| super::backup::open_save(s),
+            ),
+            link_row(
+                p,
+                "set-backup-load",
+                t("Load a backup"),
+                t("You pick what of it to take."),
+                None,
+                |_s: &mut Ui, tx: &mut Tx| super::backup::pick(tx),
+            ),
+        ],
+    );
     let more = group(
         p,
         "more",
@@ -680,7 +706,7 @@ pub fn view(s: &Ui, _cx: &mut Cx<Ui>, p: &Pal) -> El {
 
     let mut body = col().w_full().max_w(780.0).gap(30.0);
     // The groups come in one after the other when the page opens.
-    for (i, g) in [mic, virt, hear, keys, apis, perf, ai, speech, app, more].into_iter().enumerate() {
+    for (i, g) in [mic, virt, hear, keys, apis, perf, ai, speech, app, backup, more].into_iter().enumerate() {
         body = body.child(
             g.transition(Transition::offset(0.0, 18.0).combined(Transition::opacity()))
                 .transition_motion(motion::GLIDE, motion::SNAP_EXIT)

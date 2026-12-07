@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use crate::audio::easyeffects::Use as EasyEffects;
 use crate::audio::{Ctl, Device, Engine, Event, RtCmd};
+use crate::backup::Part;
 use crate::config::Config;
 use crate::soundboard::stack::Clip;
 use crate::soundboard::{self, Library, PlayMode, SoundData};
@@ -327,6 +328,63 @@ impl State {
             id.remove();
         }
         self.config.borrow().save();
+    }
+
+    // Backups
+
+    /// What goes into a backup of `parts`, see [`crate::backup`].
+    pub fn backup(&self, parts: &[Part]) -> anyhow::Result<crate::backup::Snapshot> {
+        crate::backup::Snapshot::new(
+            parts,
+            &self.config.borrow(),
+            &self.voices.borrow(),
+            &self.library.borrow(),
+            &self.found.borrow(),
+        )
+    }
+
+    /// A backup was unpacked: Voicenux reads its voices and sounds again, and takes the settings
+    /// of `parts` from `backup`.
+    pub fn restored(self: &Rc<Self>, backup: Config, parts: &[Part]) {
+        self.stop_sounds();
+        self.stop_preview();
+        // Undo of a removal would delete files the backup brought back.
+        self.trash.borrow_mut().clear();
+        self.voice_trash.borrow_mut().clear();
+        if parts.contains(&Part::Sounds) {
+            *self.library.borrow_mut() = Library::load();
+            *self.found.borrow_mut() = soundboard::found::Found::load();
+            self.sounds.borrow_mut().clear();
+            self.lengths.borrow_mut().clear();
+            self.starts.borrow_mut().clear();
+        }
+        if parts.contains(&Part::Voices) {
+            let mut voices = voice::builtin();
+            voices.extend(voice::load_custom(&voice::custom_dir()));
+            *self.voices.borrow_mut() = voices;
+        }
+        let names = |list: &RefCell<Vec<Device>>| list.borrow().iter().map(|d| d.name.clone()).collect::<Vec<_>>();
+        let (inputs, outputs) = (names(&self.inputs), names(&self.outputs));
+        let before = self.config.borrow().clone();
+        self.update(|c| crate::backup::take(c, &backup, parts, &inputs, &outputs));
+        let c = self.config.borrow().clone();
+        crate::ai::set_cpu(c.ai_cpu);
+        // Also picks another voice when this one is gone or can not run here.
+        self.push_all();
+        if c.autostart != before.autostart {
+            crate::app::set_autostart(self, c.autostart);
+        }
+        if c.shortcuts_on && (c.shortcuts != before.shortcuts || !before.shortcuts_on) {
+            crate::shortcuts::rebind(self, &self.keys);
+        }
+        if parts.contains(&Part::Sounds) {
+            self.fetch_starters();
+        }
+        for change in
+            [Change::Voices, Change::VoiceShelf, Change::Favorites, Change::Sounds, Change::Voice, Change::Toggles]
+        {
+            self.notify(change);
+        }
     }
 
     // Voices

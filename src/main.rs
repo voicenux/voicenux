@@ -4,6 +4,7 @@ mod ai;
 mod api;
 mod app;
 mod audio;
+mod backup;
 mod config;
 mod dsp;
 mod exec;
