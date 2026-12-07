@@ -24,7 +24,7 @@
 
 <p align="center">
   <img width="720" src="res/voices.png" alt="Voicenux with the Baby voice selected: a grid of voice cards, the voice with its pitch settings on the right, and the switches for voice changer, hear myself and background at the bottom">
-  <img width="720" src="res/soundboard.png" alt="The soundboard with a Memes folder and sound pads; Drum Roll and Applause are playing and show their progress as a ring. Under the sounds, a bar with their volume, Hear them myself, the play modes and Stop all. On the right, Find sounds with a microphone button next to its search lists applause sounds from MyInstants with their likes and views">
+  <img width="720" src="res/soundboard.png" alt="The soundboard with a Memes folder and sound pads; Drum Roll and Applause are playing and show their progress on their frame. Under the sounds, a bar with their volume, Hear them myself, the play modes and Stop all. On the right, Find sounds with a microphone button next to its search lists applause sounds from MyInstants with their likes and views">
 </p>
 
 ## Install
@@ -118,18 +118,23 @@ sound, like rain or a campfire.
 <summary>Soundboard</summary>
 
 <p align="center">
-  <img width="720" src="res/soundboard.png" alt="The soundboard with a Memes folder and sound pads; Drum Roll and Applause are playing and show their progress as a ring. Under the sounds, a bar with their volume, Hear them myself, the play modes and Stop all. On the right, Find sounds with a microphone button next to its search lists applause sounds from MyInstants with their likes and views">
+  <img width="720" src="res/soundboard.png" alt="The soundboard with a Memes folder and sound pads; Drum Roll and Applause are playing and show their progress on their frame. Under the sounds, a bar with their volume, Hear them myself, the play modes and Stop all. On the right, Find sounds with a microphone button next to its search lists applause sounds from MyInstants with their likes and views">
 </p>
 
 Sounds play into the Voicenux Microphone, so others hear them too. **Find sounds** searches
 [MyInstants](https://www.myinstants.com): type, or click the microphone and say what you want. Or drop your own audio files on the page. Right-click a
-sound to change or trim it, right-click an empty spot for folders. Starred sounds come first.
+sound to change it, right-click an empty spot for folders. Starred sounds come first.
 Tips on the first visit show what is where. Friends in Discord do not hear them? Discord filters
 out sounds that are not speech: Voicenux shows you what to change there.
 
+The **Sound editor** works like a video editor: cut a sound, fade it in and out, draw its volume
+with points, change its speed or play it backwards. **New stack** puts sounds one after another and
+over each other, on one button.
+
 <p align="center">
   <img width="720" src="res/tips.png" alt="A tip on the soundboard: a bubble that says Right-click an empty spot over the grid of sounds, which a blue ring marks, with 2 of 4, Skip and Next">
-  <img width="720" src="res/trim.png" alt="Trim sound for Drum Roll: a blue frame over the waveform with a handle on each side from 0.40 s to 3.60 s, a time ruler in seconds under it, and Cancel and Save at the bottom right">
+  <img width="720" src="res/editor.png" alt="The Sound editor for Drum Roll: a blue frame over the waveform from 0.40 s to 3.60 s, white curves where it fades in and out, a yellow volume line with two points that gets louder, and Speed, Backwards and Reset volume under it">
+  <img width="720" src="res/stack.png" alt="A stack called Big Reveal: Drum Roll, then Ta-da! and Applause over it, each on its own lane over a time ruler, with the sounds of the soundboard on the left to add">
   <img width="720" src="res/discord.png" alt="Sounds in Discord: a dialog that lists what to turn off in the voice settings of Discord, over the soundboard with a yellow note at the top that says Discord may filter out your sounds, and How to fix">
 </p>
 
@@ -173,7 +178,7 @@ and shared. Pick one, say how high it is, and it lands among your voices.
 <summary>Shortcuts, command line and Stream Deck</summary>
 
 <p align="center">
-  <img width="720" src="res/keys.png" alt="Keyboard shortcuts: keys that work everywhere, on the voices, on the soundboard and in Trim sound, each shown as key caps">
+  <img width="720" src="res/keys.png" alt="Keyboard shortcuts: keys that work everywhere, on the voices, on the soundboard and in the Sound editor, each shown as key caps">
 </p>
 
 Global shortcuts are in Settings, and every voice and sound can get its own. `voicenux --help`
@@ -187,6 +192,18 @@ in **Settings → Other apps**.
 <p align="center">
   <img width="720" src="res/ask.png" alt="Allow Voicenux Plugin to control Voicenux?: a dialog with a plug, the path of the plugin, and Do not allow or Allow">
 </p>
+
+</details>
+
+<details>
+<summary>Backups</summary>
+
+<p align="center">
+  <img width="720" src="res/backup.png" alt="Save a backup: switches for Voices, Soundboard and Settings, each with what goes in it, and Cancel and Save at the bottom">
+</p>
+
+**Settings → Backup** puts your voices, sounds and settings in one file. Load it to get them back,
+or on another computer. AI voices are not in it: they download again.
 
 </details>
 
