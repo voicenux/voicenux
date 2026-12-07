@@ -1,11 +1,15 @@
-//! The sidebar: the logo, the pages, and the voice you use at the bottom.
+//! The sidebar: the logo, the pages, and at the bottom a button to buy me a coffee and the voice
+//! you use.
 
-use rune::{Color, Cx, El, Transition, col, el, row, text};
+use rune::{Color, Cx, El, Transition, Tx, col, el, row, text};
 
 use super::theme::{Pal, motion, ty};
 use super::widgets::Bouncy;
 use super::{PAGES, Page, Ui, icons, pics, widgets};
 use crate::i18n::{t, t_dyn};
+
+/// Where a coffee for Voicenux goes.
+pub const KOFI: &str = "https://ko-fi.com/felitendo";
 
 pub fn view(s: &Ui, _cx: &mut Cx<Ui>, p: &Pal) -> El {
     let brand = row()
@@ -92,10 +96,70 @@ pub fn view(s: &Ui, _cx: &mut Cx<Ui>, p: &Pal) -> El {
         .child(brand)
         .child(nav)
         .child(el().grow(1.0));
-    if s.st.config.borrow().voice_on {
+    let (coffee_on, voice_on) = {
+        let c = s.st.config.borrow();
+        (c.coffee, c.voice_on)
+    };
+    if coffee_on {
+        side = side.child(coffee(p).mb(if voice_on { 0.0 } else { 12.0 }));
+    }
+    if voice_on {
         side = side.child(now_card(s, p));
     }
     side
+}
+
+/// A button to buy me a coffee on Ko-fi. Its × hides it, Settings shows it again.
+fn coffee(p: &Pal) -> El {
+    let hide = el()
+        .key("hide")
+        .role("button")
+        .label(t("Hide the button").to_string())
+        .help(t("Hide the button").to_string())
+        .size(26.0, 26.0)
+        .radius(13.0)
+        .center()
+        .hover_fill(p.card_hover)
+        .group_opacity(0.0, 1.0)
+        .child(icons::line("x", 14.0, p.dim).a11y_hidden())
+        .on_press(|s: &mut Ui| {
+            s.st.update(|c| c.coffee = false);
+            s.toast(t("You can show it again in Settings"));
+        });
+    row()
+        .key("vn-coffee")
+        .role("button")
+        .label(t("Donate").to_string())
+        .help(t("Voicenux is free. A coffee on Ko-fi helps it grow.").to_string())
+        .focusable(true)
+        .mx(12.0)
+        .h(44.0)
+        .pl(14.0)
+        .pr(9.0)
+        .gap(12.0)
+        .center_y()
+        .radius(14.0)
+        .hover_group()
+        .border(1.0, Color::TRANSPARENT)
+        .hover_fill(p.accent.alpha(0.07))
+        .hover_border(p.accent.alpha(0.14))
+        .bouncy(0.95)
+        .child(icons::line("coffee", 18.0, super::theme::rgb(0xff7a90)).a11y_hidden())
+        .child(
+            text(t("Donate").to_string())
+                .font(ty::BODY)
+                .color(p.dim)
+                .group_color(p.text)
+                .grow(1.0)
+                .min_w(0.0)
+                .truncate()
+                .a11y_hidden(),
+        )
+        .child(hide)
+        .on_press_tx(|_s: &mut Ui, tx: &mut Tx| {
+            let _ = tx.open_url(KOFI);
+        })
+        .transition(Transition::opacity())
 }
 
 /// The voice you use, small. A click shows it on the voice page. Gone while the voice changer

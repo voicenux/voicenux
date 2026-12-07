@@ -63,6 +63,8 @@ pub struct Config {
     pub close_to_tray: bool,
     /// A plain one-color tray icon instead of the blue logo.
     pub tray_mono: bool,
+    /// The sidebar shows a button to buy me a coffee.
+    pub coffee: bool,
     /// AI voices run on the processor, for computers without a graphics card for the AI.
     pub ai_cpu: bool,
     pub autostart: bool,
@@ -134,6 +136,7 @@ impl Default for Config {
             shortcuts_on: false,
             close_to_tray: true,
             tray_mono: true,
+            coffee: true,
             ai_cpu: false,
             autostart: false,
             appearance: "system".into(),

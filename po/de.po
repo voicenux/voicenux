@@ -2626,3 +2626,21 @@ msgstr "Du wählst, was hineinkommt."
 
 msgid "You pick what of it to take."
 msgstr "Du wählst, was du davon übernimmst."
+
+msgid "Hide the button"
+msgstr "Knopf ausblenden"
+
+msgid "You can show it again in Settings"
+msgstr "Du kannst ihn in den Einstellungen wieder einblenden"
+
+msgid "Voicenux is free. A coffee on Ko-fi helps it grow."
+msgstr "Voicenux ist kostenlos. Ein Kaffee auf Ko-fi hilft beim Weitermachen."
+
+msgid "Show the coffee button"
+msgstr "Kaffee-Knopf zeigen"
+
+msgid "At the bottom of the sidebar, to support Voicenux on Ko-fi."
+msgstr "Unten in der Seitenleiste, um Voicenux auf Ko-fi zu unterstützen."
+
+msgid "Donate"
+msgstr "Spenden"

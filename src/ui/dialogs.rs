@@ -153,7 +153,7 @@ fn about(s: &Ui, p: &Pal) -> El {
     for (i, (pic, label, url)) in [
         ("globe", t("Website"), "https://github.com/voicenux/voicenux"),
         ("bug", t("Report a bug"), "https://github.com/voicenux/voicenux/issues"),
-        ("coffee", t("Buy me a coffee"), "https://ko-fi.com/felitendo"),
+        ("coffee", t("Buy me a coffee"), super::sidebar::KOFI),
     ]
     .into_iter()
     .enumerate()

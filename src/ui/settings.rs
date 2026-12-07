@@ -644,6 +644,17 @@ pub fn view(s: &Ui, _cx: &mut Cx<Ui>, p: &Pal) -> El {
             tray_row,
             mono_row,
             widgets::setting(p, "set-appearance", None, t("Appearance"), "", looks),
+            switch_row(
+                p,
+                "set-coffee",
+                t("Show the coffee button"),
+                t("At the bottom of the sidebar, to support Voicenux on Ko-fi."),
+                c.coffee,
+                |s: &mut Ui| {
+                    let on = !s.st.config.borrow().coffee;
+                    s.st.update(|c| c.coffee = on);
+                },
+            ),
             link_row(p, "set-welcome", t("Show the welcome again"), "", None, |s: &mut Ui, _| {
                 s.open_dialog(Dialog::Welcome(super::onboarding::Welcome::new(0)))
             }),

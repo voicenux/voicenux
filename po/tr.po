@@ -2626,3 +2626,21 @@ msgstr "İçine ne gireceğini sen seçersin."
 
 msgid "You pick what of it to take."
 msgstr "Ondan neyi alacağını sen seçersin."
+
+msgid "Hide the button"
+msgstr "Düğmeyi gizle"
+
+msgid "You can show it again in Settings"
+msgstr "Ayarlar'dan yeniden gösterebilirsin"
+
+msgid "Voicenux is free. A coffee on Ko-fi helps it grow."
+msgstr "Voicenux ücretsiz. Ko-fi'de bir kahve gelişmesine yardım eder."
+
+msgid "Show the coffee button"
+msgstr "Kahve düğmesini göster"
+
+msgid "At the bottom of the sidebar, to support Voicenux on Ko-fi."
+msgstr "Kenar çubuğunun altında, Voicenux'u Ko-fi'de desteklemek için."
+
+msgid "Donate"
+msgstr "Bağış yap"
