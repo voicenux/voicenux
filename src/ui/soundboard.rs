@@ -101,7 +101,7 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>, p: &Pal) -> El {
     let query = s.sounds.search.text.trim().to_string();
     let first = (!query.is_empty()).then(|| ids.first().cloned()).flatten();
 
-    let mut grid = el().key("sound-grid").role("grid").focus_group().w_full().auto_fill_columns(136.0).gap(16.0);
+    let mut grid = el().key("sound-grid").role("grid").focus_group().w_full().auto_fill_columns(136.0).gap(board::GAP);
     let cols = cx.layout_size("sound-grid").map_or(4, |[w, _]| ((w + 16.0) / 152.0) as usize);
     let mut count = 0;
     if top {
@@ -400,18 +400,18 @@ fn pad(s: &Ui, p: &Pal, x: &Sound, shown_ids: &[String], first: bool) -> El {
     board::draggable(c, Shelf::Sounds, Tile::Item(x.id.clone()))
 }
 
-/// The pads under the pointer while dragging, on top of the window.
+/// The size of the picture on a pad.
+pub const PIC: f32 = 58.0;
+
+/// The pictures at the pointer while dragging, on top of the window.
 pub fn ghost(s: &Ui, p: &Pal) -> Option<El> {
     let dr = s.sounds.board.drag.as_ref()?;
-    let face_of = |id: &String| s.st.sound(id).map(|x| face(s, p, &x, &[], false));
+    let pic_of = |id: &String| s.st.sound(id).map(|x| s.pics.view(&x.icon, PIC * board::GROW));
     let front = match &dr.folder {
-        Some(name) => {
-            let (inside, icons_of) = folder_contents(&s.st, name);
-            board::folder_face(s, p, Shelf::Sounds, name, &inside, (0.0, dr.size[1]), &icons_of).w_full()
-        }
-        None => face_of(dr.front_first().next()?)?,
+        Some(name) => board::folder_pic(s, p, name, &folder_contents(&s.st, name).1),
+        None => pic_of(dr.front_first().next()?)?,
     };
-    let behind = dr.front_first().skip(1).take(2).filter_map(face_of).collect();
+    let behind = dr.front_first().skip(1).take(2).filter_map(pic_of).collect();
     Some(board::drag_ghost(p, dr, front, behind))
 }
 
@@ -439,7 +439,7 @@ fn face(s: &Ui, p: &Pal, x: &Sound, shown_ids: &[String], first: bool) -> El {
         x.stack.as_ref().and_then(|clips| super::stack::tile_art(s, p, &key, clips, rings.last().map(|r| &r.head)));
     let lanes = art.is_some();
     let pic = art.unwrap_or_else(|| {
-        el().size(86.0, 86.0).center().child(widgets::lift_pic(&s.lifts, &key, s.pics.view(&x.icon, 58.0)))
+        el().size(86.0, 86.0).center().child(widgets::lift_pic(&s.lifts, &key, s.pics.view(&x.icon, PIC)))
     });
     let mut content = col()
         .key("content")

@@ -712,7 +712,14 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
     if s.dropping {
         root = root.child(widgets::drop_mark(&p));
     }
-    // A dragged tile goes on top of everything, so it can leave its page, in window points.
+    // A dragged tile goes on top of everything, so it can leave its page, in window points,
+    // and the line where it lands under it.
+    let drag = match s.page {
+        Page::Voices => s.voices.board.drag.as_ref(),
+        Page::Soundboard => s.sounds.board.drag.as_ref(),
+        _ => None,
+    };
+    root = root.children(drag.and_then(|d| board::drop_line(&p, d)));
     root = root.children(match s.page {
         Page::Voices => voices::ghost(s, &p),
         Page::Soundboard => soundboard::ghost(s, &p),

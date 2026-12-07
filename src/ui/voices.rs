@@ -154,7 +154,7 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>, p: &Pal) -> El {
     let ids: Vec<String> = list.iter().map(|v| v.id.clone()).collect();
     let first_match = (!s.voices.search.text.trim().is_empty()).then(|| ids.first().cloned()).flatten();
 
-    let mut grid = el().key("voice-grid").role("grid").focus_group().w_full().auto_fill_columns(124.0).gap(16.0);
+    let mut grid = el().key("voice-grid").role("grid").focus_group().w_full().auto_fill_columns(124.0).gap(board::GAP);
     let cols = cx.layout_size("voice-grid").map_or(4, |[w, _]| ((w + 16.0) / 140.0) as usize);
     let mut count = 0;
     if top {
@@ -317,18 +317,18 @@ fn card(s: &Ui, p: &Pal, v: &Voice, shown: &[String], first: bool) -> El {
     board::draggable(c, Shelf::Voices, Tile::Item(v.id.clone()))
 }
 
-/// The cards under the pointer while dragging, on top of the window.
+/// The size of the picture on a voice card.
+pub const PIC: f32 = 74.0;
+
+/// The pictures at the pointer while dragging, on top of the window.
 pub fn ghost(s: &Ui, p: &Pal) -> Option<El> {
     let dr = s.voices.board.drag.as_ref()?;
-    let face_of = |id: &String| s.st.voice(id).map(|v| face(s, p, &v, &[], false));
+    let pic_of = |id: &String| s.st.voice(id).map(|v| s.pics.view(&v.icon, PIC * board::GROW));
     let front = match &dr.folder {
-        Some(name) => {
-            let (inside, icons_of) = folder_contents(&s.st, name);
-            board::folder_face(s, p, Shelf::Voices, name, &inside, (0.0, dr.size[1]), &icons_of).w_full()
-        }
-        None => face_of(dr.front_first().next()?)?,
+        Some(name) => board::folder_pic(s, p, name, &folder_contents(&s.st, name).1),
+        None => pic_of(dr.front_first().next()?)?,
     };
-    let behind = dr.front_first().skip(1).take(2).filter_map(face_of).collect();
+    let behind = dr.front_first().skip(1).take(2).filter_map(pic_of).collect();
     Some(board::drag_ghost(p, dr, front, behind))
 }
 
@@ -408,7 +408,7 @@ fn face(s: &Ui, p: &Pal, v: &Voice, shown: &[String], first: bool) -> El {
         .child(widgets::lift_pic(
             &s.lifts,
             &key,
-            s.pics.view(&v.icon, 74.0).scale(if active && on { 1.06 } else { 1.0 }).scale_motion(motion::POP),
+            s.pics.view(&v.icon, PIC).scale(if active && on { 1.06 } else { 1.0 }).scale_motion(motion::POP),
         ))
         .child(text(t_dyn(&v.name)).font(ty::LABEL).color(p.text).truncate().max_w(128.0).a11y_hidden());
     card = card.child(content);

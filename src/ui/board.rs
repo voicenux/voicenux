@@ -143,13 +143,17 @@ pub struct Dragging {
     /// Where the pointer is, in the window.
     pub x: f32,
     pub y: f32,
-    /// Where in the tile it was grabbed, and its size: the tile under the pointer hangs from
-    /// the same spot.
-    pub grab: [f32; 2],
-    pub size: [f32; 2],
-    /// The size of what hangs under the pointer: full when the drag starts, then it shrinks.
-    pub shrink: Live<f32>,
+    /// The size of the picture that goes with the pointer.
+    pub pic: [f32; 2],
+    /// From the pointer to the middle of the picture: where it was grabbed, so it stays in
+    /// the hand where it was taken.
+    pub hold: [f32; 2],
+    /// It grows a little when it is picked up.
+    pub grow: Live<f32>,
     pub target: Option<Target>,
+    /// The line between two tiles where the drag lands: how tall, and where it glides to.
+    pub line: Option<f32>,
+    pub line_at: Live<[f32; 2]>,
 }
 
 #[derive(Default)]
@@ -258,25 +262,29 @@ pub fn draggable(tile: El, shelf: Shelf, what: Tile) -> El {
                         Tile::Folder(name) => (Vec::new(), Some(name.clone())),
                         Tile::Up => return,
                     };
+                    let pic = pic_size(shelf, folder.is_some());
+                    let hold = [d.w / 2.0 - d.start_x, PIC_Y - d.start_y];
                     shelf.board(s).drag = Some(Dragging {
                         ids,
                         grabbed,
                         folder,
                         x: wx,
                         y: wy,
-                        grab: [d.start_x, d.start_y],
-                        size: [d.w, d.h],
-                        shrink: Live::new(1.0),
+                        pic,
+                        hold,
+                        grow: Live::new(1.0 / GROW),
                         target: None,
+                        line: None,
+                        line_at: Live::new([0.0, 0.0]),
                     });
                 }
                 tx.instant();
                 if let Some(dr) = &mut shelf.board(s).drag {
                     dr.x = wx;
                     dr.y = wy;
-                    // It shows full the first frame, so it has a size to shrink from.
+                    // It shows at its size in the tile the first frame, so it has a size to grow from.
                     if !fresh {
-                        dr.shrink.set(GHOST);
+                        dr.grow.set(1.0);
                     }
                 }
                 aim(shelf, tx, wx, wy);
@@ -302,38 +310,47 @@ const NEAR: [(f32, f32); 8] = {
 /// What a pick found: the tile and its rect.
 type Found = Option<(Tile, [f32; 4])>;
 
-/// Finds the tile under the pointer and where the drag would land on it. Only on the page:
-/// the dragged tile hangs above it, and a search of the whole window would find that. In the
-/// gap between tiles, where the mark of the landing is drawn, it takes the nearest tile.
+/// Finds the tile under the pointer and where the drag would land on it. Only on the page,
+/// where the dragged picture is not, and only what takes clicks, so not the marks of the
+/// landing. In the gap between tiles it takes the nearest tile.
 fn aim(shelf: Shelf, tx: &mut Tx, x: f32, y: f32) {
     let page = match shelf {
         Shelf::Voices => "vn-page-voices",
         Shelf::Sounds => "vn-page-soundboard",
     };
     let found: Rc<RefCell<Vec<(usize, Found)>>> = Rc::default();
+    let pick = rune::Pick::new().interactive(true);
     for (i, (ox, oy)) in std::iter::once((0.0, 0.0)).chain(NEAR).enumerate() {
         let found = found.clone();
-        tx.element_at_in(page, x + ox, y + oy, move |s: &mut Ui, picked: Option<rune::Picked>, _tx: &mut Tx| {
-            let hit = picked.and_then(|p| Some((p.data::<Tile>()?.clone(), p.rect())));
-            found.borrow_mut().push((i, hit));
-            if found.borrow().len() <= NEAR.len() {
-                return;
-            }
-            let mut found = found.take();
-            found.sort_by_key(|f| f.0);
-            let target = shelf.board_ref(s).drag.as_ref().and_then(|dr| target_near(dr, x, &found));
-            set_target(s, shelf, target);
-        });
+        tx.elements_at_in_with(
+            page,
+            x + ox,
+            y + oy,
+            pick,
+            move |s: &mut Ui, picked: Vec<rune::Picked>, _tx: &mut Tx| {
+                // The tile itself, not its star or menu: the outermost one that is a tile.
+                let hit = picked.iter().rev().find_map(|p| Some((p.data::<Tile>()?.clone(), p.rect())));
+                found.borrow_mut().push((i, hit));
+                if found.borrow().len() <= NEAR.len() {
+                    return;
+                }
+                let mut found = found.take();
+                found.sort_by_key(|f| f.0);
+                let target = shelf.board_ref(s).drag.as_ref().and_then(|dr| target_near(dr, x, &found));
+                set_target(s, shelf, target);
+            },
+        );
     }
 }
 
 /// On a tile: that tile, or nothing when it cannot take the drag. In a gap: the first tile
-/// around that the drag can go next to.
-fn target_near(dr: &Dragging, x: f32, found: &[(usize, Found)]) -> Option<Target> {
-    if let Some((tile, rect)) = &found[0].1 {
-        return target_on(dr, tile, *rect, x, true);
+/// around that the drag can go next to. With the rect of the tile.
+fn target_near(dr: &Dragging, x: f32, found: &[(usize, Found)]) -> Option<(Target, [f32; 4])> {
+    let on = |(tile, rect): &(Tile, [f32; 4]), on: bool| Some((target_on(dr, tile, *rect, x, on)?, *rect));
+    if let Some(hit) = &found[0].1 {
+        return on(hit, true);
     }
-    found[1..].iter().find_map(|(_, f)| f.as_ref().and_then(|(tile, rect)| target_on(dr, tile, *rect, x, false)))
+    found[1..].iter().find_map(|(_, f)| f.as_ref().and_then(|hit| on(hit, false)))
 }
 
 /// Where the drag lands on `tile`. Only `on` it, not next to it, does it go into a folder.
@@ -348,8 +365,24 @@ fn target_on(dr: &Dragging, tile: &Tile, [rx, _, rw, _]: [f32; 4], x: f32, on: b
     }
 }
 
-fn set_target(s: &mut Ui, shelf: Shelf, target: Option<Target>) {
+fn set_target(s: &mut Ui, shelf: Shelf, found: Option<(Target, [f32; 4])>) {
     let Some(dr) = &mut shelf.board(s).drag else { return };
+    let (target, rect) = found.unzip();
+    // Next to a tile: a line in the middle of the gap, as tall as the tile. It glides from gap
+    // to gap, and starts where it shows.
+    match (&target, rect) {
+        (Some(Target::Next(_, after) | Target::NextFolder(_, after)), Some([x, y, w, h])) => {
+            let mid = if *after { x + w + GAP / 2.0 } else { x - GAP / 2.0 };
+            let at = [mid - LINE_W / 2.0, y];
+            if dr.line.is_none() {
+                dr.line_at.snap(at);
+            } else {
+                dr.line_at.set(at);
+            }
+            dr.line = Some(h);
+        }
+        _ => dr.line = None,
+    }
     let old = std::mem::replace(&mut dr.target, target.clone());
     // The folder under the drag rises, and goes back when the drag moves on.
     if let Some(Target::Into(f)) = &old
@@ -410,84 +443,121 @@ impl Dragging {
 
 /// How much a tile that is being dragged fades in its place.
 pub const DRAGGED: f32 = 0.35;
-/// How big it hangs under the pointer, so more of the grid shows.
-const GHOST: f32 = 0.6;
+/// The gap between the tiles of a grid.
+pub const GAP: f32 = 16.0;
+/// How far below the top of a tile the middle of its picture is.
+const PIC_Y: f32 = 55.0;
+/// How much the picture grows when it is picked up. It is drawn that big and starts smaller,
+/// so it stays sharp.
+pub const GROW: f32 = 1.15;
+/// How wide the line of the landing is, with its dots.
+const LINE_W: f32 = 12.0;
 
-/// What hangs under the pointer while dragging: the tile `face` itself, from where it was
-/// grabbed. It sits on top of the window, in window points. With more tiles, the next ones
-/// (`behind`, up to two) stack up behind it, and a badge says how many.
-pub fn drag_ghost(p: &Pal, dr: &Dragging, face: El, behind: Vec<El>) -> El {
-    let [w, h] = dr.size;
+/// The size of the picture of a tile at the pointer, grown: a sound, a voice or a folder.
+fn pic_size(shelf: Shelf, folder: bool) -> [f32; 2] {
+    let [w, h] = match (folder, shelf) {
+        (true, _) => FOLDER_ART,
+        (false, Shelf::Sounds) => [super::soundboard::PIC; 2],
+        (false, Shelf::Voices) => [super::voices::PIC; 2],
+    };
+    [w * GROW, h * GROW]
+}
+
+/// What goes with the pointer while dragging: only the picture `pic` of the tile. It stays
+/// where it was grabbed and grows a little. It sits on top of the window, in window points.
+/// With more tiles, the next pictures (`behind`, up to two) fan out behind it, and a badge
+/// says how many.
+pub fn drag_ghost(p: &Pal, dr: &Dragging, pic: El, behind: Vec<El>) -> El {
+    let [w, h] = dr.pic;
     let n = dr.ids.len();
     let mut ghost = el()
         .key("vn-ghost")
-        .absolute(dr.x - dr.grab[0], dr.y - dr.grab[1])
+        .absolute(dr.x + dr.hold[0] - w / 2.0, dr.y + dr.hold[1] - h / 2.0)
         .size(w, h)
-        .origin(dr.grab[0] / w.max(1.0), dr.grab[1] / h.max(1.0))
-        .live_scale(dr.shrink.smooth(motion::LIFT))
+        .live_scale(dr.grow.smooth(motion::LIFT))
         .inert()
-        .a11y_hidden();
+        .a11y_hidden()
+        .transition(Transition::asymmetric(Transition::none(), Transition::opacity()));
+    // A soft shadow under it, so it floats over the grid.
+    ghost = ghost.child(
+        el().absolute(w * 0.18, h - 6.0).size(w * 0.64, 12.0).radius(6.0).fill(Color::BLACK.alpha(0.5)).blur(6.0),
+    );
     for (i, b) in behind.into_iter().take(2).enumerate().rev() {
-        let off = 9.0 * (i + 1) as f32;
+        let k = (i + 1) as f32;
         ghost = ghost.child(
             el().key(format!("behind-{i}"))
-                .absolute(off, off)
+                .absolute(-16.0 * k, -4.0 * k)
                 .size(w, h)
-                .radius(20.0)
-                .fill(p.bg)
-                .opacity(0.85 - 0.2 * i as f32)
+                .center()
+                .scale(1.0 - 0.12 * k)
+                .rotate((-9.0 * k).to_radians())
                 .child(b),
         );
     }
-    ghost = ghost.child(
-        // On the color of the window: the tiles are glass, and what is under them would show.
-        el().key("face")
-            .absolute(0.0, 0.0)
-            .size(w, h)
-            .radius(20.0)
-            .fill(p.bg)
-            .box_shadow(rune::Shadow { y: 12.0, blur: 32.0, color: p.shadow, ..Default::default() })
-            .child(face),
-    );
+    ghost = ghost.child(el().key("front").absolute(0.0, 0.0).size(w, h).center().child(pic));
     if n > 1 {
         ghost = ghost.child(
-            el().absolute(w - 32.0, 6.0)
-                .h(26.0)
-                .min_w(26.0)
+            el().absolute(w - 16.0, -8.0)
+                .h(24.0)
+                .min_w(24.0)
                 .px(7.0)
-                .radius(13.0)
+                .radius(12.0)
                 .center()
                 .fill(p.accent)
+                .border(2.0, p.bg)
                 .child(text(n.to_string()).font(ty::KEY).color(Color::WHITE)),
         );
     }
     ghost
 }
 
-/// The mark of where a drag lands, on a tile.
-pub fn landing(p: &Pal, target: Option<&Target>, tile: &Tile) -> Option<El> {
-    let (side, into) = match (target?, tile) {
-        (Target::Next(id, after), Tile::Item(t)) if id == t => (Some(*after), false),
-        (Target::NextFolder(f, after), Tile::Folder(t)) if f == t => (Some(*after), false),
-        (Target::Into(f), Tile::Folder(t)) if f == t => (None, true),
-        (Target::Up, Tile::Up) => (None, true),
-        _ => return None,
-    };
-    Some(if into {
-        el().absolute(0.0, 0.0).w_full().h_full().radius(18.0).border(3.0, p.accent).fill(p.accent.alpha(0.12)).inert()
-    } else {
-        let bar = el().w(4.0).h_full().radius(2.0).fill(p.accent).box_shadow(rune::Shadow {
-            blur: 10.0,
+/// The line between two tiles where a drag lands, on top of the window: a glowing bar in the
+/// colors of the app with a dot at each end. It glides from gap to gap.
+pub fn drop_line(p: &Pal, dr: &Dragging) -> Option<El> {
+    let h = dr.line?;
+    let dot = |y: f32, color: Color| {
+        el().absolute(1.0, y).size(10.0, 10.0).radius(5.0).fill(color).border(2.0, p.bg).box_shadow(rune::Shadow {
+            blur: 8.0,
             color: p.glow.alpha(0.8),
             ..Default::default()
-        });
-        let pin = if side == Some(true) {
-            (None, Some(0.0), Some(-11.0), Some(0.0))
-        } else {
-            (Some(-11.0), Some(0.0), None, Some(0.0))
-        };
-        el().pin(pin.0, pin.1, pin.2, pin.3).w(4.0).inert().child(bar)
-    })
+        })
+    };
+    Some(
+        el().key("vn-drop-line")
+            .absolute(0.0, 0.0)
+            .size(LINE_W, h)
+            .live_offset(dr.line_at.smooth(motion::LIFT))
+            .inert()
+            .a11y_hidden()
+            .child(
+                el().absolute(4.0, 4.0)
+                    .size(4.0, (h - 8.0).max(0.0))
+                    .radius(2.0)
+                    .fill(p.accent)
+                    .linear_gradient(std::f32::consts::PI, [(0.0, p.grad[1]), (1.0, p.grad[2])])
+                    .box_shadow(rune::Shadow { blur: 12.0, color: p.glow.alpha(0.9), ..Default::default() }),
+            )
+            .child(dot(0.0, p.grad[1]))
+            .child(dot(h - 10.0, p.grad[2]))
+            .transition(Transition::scale(0.4)),
+    )
+}
+
+/// The mark of a drag that lands in a folder, or out of one, on its tile.
+pub fn landing(p: &Pal, target: Option<&Target>, tile: &Tile) -> Option<El> {
+    match (target?, tile) {
+        (Target::Into(f), Tile::Folder(t)) if f == t => {}
+        (Target::Up, Tile::Up) => {}
+        _ => return None,
+    }
+    Some(
+        el().absolute(0.0, 0.0).w_full().h_full().radius(18.0).border(3.0, p.accent).fill(p.accent.alpha(0.12)).inert(),
+    )
+}
+
+/// The picture of a folder, grown, for what hangs at the pointer.
+pub fn folder_pic(s: &Ui, p: &Pal, name: &str, icons: &[String]) -> El {
+    folder_art(s, p, &format!("ghost-{name}"), icons, Open::Shut).scale(GROW)
 }
 
 /// A folder tile: a glass folder with the pictures of the first three things in it.
@@ -507,8 +577,8 @@ pub fn folder_tile(
     draggable(face, shelf, Tile::Folder(name.to_string()))
 }
 
-/// A folder tile without its drag, also for what hangs under the pointer.
-pub fn folder_face(
+/// A folder tile without its drag.
+fn folder_face(
     s: &Ui,
     p: &Pal,
     shelf: Shelf,
@@ -582,6 +652,9 @@ const FOLDER_BACK: &str = "M0.5 14.5A6 6 0 0 1 6.5 8.5H34C40 8.5 40 16.5 47 16.5
 
 /// A glass folder: the back with its tab, the pictures of the first three things in it, then
 /// the frosted glass front. Open, the front tips forward and the pictures jump up and fan out.
+/// The size of the glass folder.
+const FOLDER_ART: [f32; 2] = [100.0, 84.0];
+
 fn folder_art(s: &Ui, p: &Pal, key: &str, icons: &[String], open: Open) -> El {
     let (back, back_edge, front, front_edge, shine) = if p.dark {
         (
@@ -600,8 +673,9 @@ fn folder_art(s: &Ui, p: &Pal, key: &str, icons: &[String], open: Open) -> El {
             Color::WHITE.alpha(0.4),
         )
     };
-    let mut art = el().size(100.0, 84.0).inert().a11y_hidden().child(
-        el().absolute(0.0, 0.0).size(100.0, 84.0).shape(Shape::new().fill_svg(FOLDER_BACK, back).stroke_svg(
+    let [w, h] = FOLDER_ART;
+    let mut art = el().size(w, h).inert().a11y_hidden().child(
+        el().absolute(0.0, 0.0).size(w, h).shape(Shape::new().fill_svg(FOLDER_BACK, back).stroke_svg(
             FOLDER_BACK,
             1.0,
             LineCap::Round,
