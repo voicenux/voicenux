@@ -61,8 +61,9 @@ pub struct Config {
     /// The user has set up shortcuts once, so they are bound at every start.
     pub shortcuts_on: bool,
     pub close_to_tray: bool,
-    /// A plain one-color tray icon instead of the blue logo.
-    pub tray_mono: bool,
+    /// A plain one-color tray icon instead of the blue logo. It had another name up to 0.5,
+    /// when it was off by default, so older settings take the new default.
+    pub tray_plain: bool,
     /// The sidebar shows a button to buy me a coffee.
     pub coffee: bool,
     /// AI voices run on the processor, for computers without a graphics card for the AI.
@@ -135,7 +136,7 @@ impl Default for Config {
             shortcuts: BTreeMap::new(),
             shortcuts_on: false,
             close_to_tray: true,
-            tray_mono: true,
+            tray_plain: true,
             coffee: true,
             ai_cpu: false,
             autostart: false,
@@ -228,6 +229,8 @@ mod tests {
         assert!(c.voice_on);
         // On, but an app still needs your OK.
         assert!(c.api && c.api_ask);
+        // The plain tray icon was off by default up to 0.5, and every file kept that.
+        assert!(Config::parse("tray_mono = false\n").tray_plain);
     }
 
     #[test]

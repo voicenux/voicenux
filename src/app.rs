@@ -176,7 +176,7 @@ fn snapshot(st: &St) -> tray::Snapshot {
                 (v.id.clone(), t_dyn(&v.name), crate::res::picture(&v.icon).map(<[u8]>::to_vec).unwrap_or_default())
             })
             .collect(),
-        mono: c.tray_mono,
+        mono: c.tray_plain,
     }
 }
 

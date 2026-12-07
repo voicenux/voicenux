@@ -583,11 +583,11 @@ pub fn view(s: &Ui, _cx: &mut Cx<Ui>, p: &Pal) -> El {
         "set-mono",
         t("Simple tray icon"),
         t("A plain icon in the color of your panel, instead of the blue logo."),
-        c.tray_mono,
+        c.tray_plain,
         |s: &mut Ui| {
             if s.st.tray.get() {
-                let on = !s.st.config.borrow().tray_mono;
-                s.st.update(|c| c.tray_mono = on);
+                let on = !s.st.config.borrow().tray_plain;
+                s.st.update(|c| c.tray_plain = on);
             }
         },
     );
