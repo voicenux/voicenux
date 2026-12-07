@@ -74,6 +74,11 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.6.0" date="2026-12-07">
+      <description>
+        <p>A new, smoother window, a sound editor with fades, volume, speed and backwards, sound stacks, backups of voices, sounds and settings, and an AppImage.</p>
+      </description>
+    </release>
     <release version="0.5.0" date="2026-11-25">
       <description>
         <p>Find more AI voices on Hugging Face, export and import voices, delete your own voices from the voice page with undo, and a star for favorites.</p>

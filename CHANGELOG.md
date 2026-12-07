@@ -2,6 +2,29 @@
 
 What each release brings, newest first. The [GitHub releases](https://github.com/voicenux/voicenux/releases) add every commit that went into it.
 
+## v0.6.0
+
+_2026-12-07_
+
+Welcome to Voicenux `v0.6.0`! A new window that moves more smoothly, a sound editor for the soundboard, and backups of everything you made.
+
+<p align="center">
+  <img width="720" alt="The Sound editor for Drum Roll: a blue frame over the waveform, white curves where it fades in and out, a yellow volume line with two points that gets louder, and Speed, Backwards and Reset volume under it" src="https://raw.githubusercontent.com/voicenux/voicenux/v0.6.0/res/editor.png">
+</p>
+
+### Highlights
+
+- A new window, made from scratch: faster and smoother, with buttons and cards that bounce when you press them
+- The **Sound editor** works like a video editor: cut a sound, fade it in and out, draw its volume, change its speed or play it backwards
+- **New stack** puts sounds one after another and over each other, on one button
+- **Settings → Backup** saves your voices, sounds and settings in one file. Load it to get them back, or on another computer
+- Voicenux as an AppImage, for any distribution
+- Drag a voice or sound by its picture, and a line shows where it lands
+- Sounds show on their frame how far they played
+- Click the soundboard volume to type it
+- The plain tray icon is now the default for everyone. The blue logo is still in **Settings**
+- A **Donate** button in the sidebar, if you want to support Voicenux. Its × or **Settings** hides it
+
 ## v0.5.0
 
 _2026-11-25_
