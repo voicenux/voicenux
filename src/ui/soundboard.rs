@@ -826,7 +826,8 @@ pub fn volume_slider(
             format!("{:.0}", value * 100.0),
             move |t| super::typed_number(t, &["%"]).map(|v| (v as f32 / 100.0).clamp(0.0, max)),
             set3,
-        ),
+        )
+        .w(super::settings::VALUE_W),
     )
 }
 

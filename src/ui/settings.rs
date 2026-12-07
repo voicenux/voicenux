@@ -52,6 +52,10 @@ impl Unit {
     }
 }
 
+/// The width of a value while you type it, room for "+24 dB". Rows with a slider keep their value
+/// this wide, so the slider does not move when the text grows, from "+9 dB" to "+10 dB".
+pub const VALUE_W: f32 = 62.0;
+
 fn typing_edit(s: &mut Ui) -> &mut TextEdit {
     &mut s.typing_edit
 }
@@ -79,7 +83,7 @@ pub fn value_field(
         let c2 = commit.clone();
         return row()
             .key(format!("{key}-typing"))
-            .w(84.0)
+            .w(VALUE_W)
             .h(28.0)
             .px(8.0)
             .center_y()
@@ -203,7 +207,8 @@ fn scale_row(
         unit.bare(value),
         move |t| unit.parse(t).map(|v| v.clamp(min, max)),
         set,
-    );
+    )
+    .w(VALUE_W);
     widgets::setting(p, key.to_string(), None, title, sub, row().gap(8.0).center_y().child(slider).child(field))
 }
 
