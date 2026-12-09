@@ -108,8 +108,10 @@ fn duplicate(s: &mut Ui, id: &str) {
 /// Changes a voice of your own and saves it.
 fn edit(st: &St, id: &str, f: impl FnOnce(&mut Voice)) {
     let Some(mut v) = st.voices.borrow().iter().find(|v| v.id == id).cloned() else { return };
+    let before = crate::ai::model_of(&v.block_values());
     f(&mut v);
     st.save_custom(v);
+    st.ai_edited(id, before);
 }
 
 /// Same, without telling everyone (for typing in the description).

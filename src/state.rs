@@ -420,21 +420,39 @@ impl State {
         self.engine.send(Ctl::Voice(v.block_values()));
     }
 
+    /// Whether the AI model of voice `id` cannot play yet. Then it says why, or offers the
+    /// download.
+    fn ai_blocked(self: &Rc<Self>, id: &str, model: &crate::ai::Model) -> bool {
+        if !crate::ai::usable() {
+            let text =
+                crate::i18n::t("AI voices need an NVIDIA or AMD graphics card, or Run on the processor in Settings.");
+            self.notify(Change::Notice(text.into()));
+            return true;
+        }
+        if !crate::ai::ready(model) {
+            self.notify(Change::AiMissing(id.to_string()));
+            return true;
+        }
+        false
+    }
+
+    /// After an edit of voice `id` that had the AI model `before`: a new model that cannot play
+    /// yet says so right away.
+    pub fn ai_edited(self: &Rc<Self>, id: &str, before: Option<&'static crate::ai::Model>) {
+        let Some(v) = self.voice(id) else { return };
+        let Some(model) = crate::ai::model_of(&v.block_values()) else { return };
+        if !before.is_some_and(|b| std::ptr::eq(b, model)) {
+            self.ai_blocked(id, model);
+        }
+    }
+
     pub fn set_voice(self: &Rc<Self>, id: &str) -> bool {
         let Some(v) = self.voice(id) else { return false };
         // Also for the voice in use: an AI voice can be missing since the last start.
-        if let Some(model) = crate::ai::model_of(&v.block_values()) {
-            if !crate::ai::usable() {
-                let text = crate::i18n::t(
-                    "AI voices need an NVIDIA or AMD graphics card, or Run on the processor in Settings.",
-                );
-                self.notify(Change::Notice(text.into()));
-                return false;
-            }
-            if !crate::ai::ready(model) {
-                self.notify(Change::AiMissing(id.to_string()));
-                return false;
-            }
+        if let Some(model) = crate::ai::model_of(&v.block_values())
+            && self.ai_blocked(id, model)
+        {
+            return false;
         }
         if self.config.borrow().voice == id && self.ready.get() {
             if !self.config.borrow().voice_on {
@@ -511,6 +529,7 @@ impl State {
     /// Changes one setting of a voice. Built-in voices remember it as a tweak.
     pub fn set_param(self: &Rc<Self>, id: &str, block: usize, key: &str, value: f32) {
         let Some(mut v) = self.voice(id) else { return };
+        let before = crate::ai::model_of(&v.block_values());
         let Some(b) = v.blocks.get_mut(block) else { return };
         b.set(key, value);
         let spec = crate::dsp::blocks::find(&b.kind);
@@ -528,6 +547,7 @@ impl State {
             self.engine.rt(RtCmd::Param { block: rt_block as u16, index: index as u16, value });
         }
         self.notify(Change::VoiceEdited(id.to_string()));
+        self.ai_edited(id, before);
     }
 
     fn store_blocks(self: &Rc<Self>, v: &Voice) {
