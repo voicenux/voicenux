@@ -74,6 +74,11 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.6.1" date="2026-12-09">
+      <description>
+        <p>Voicenux no longer closes when you add a voice in Find AI voices, and Voicelab offers the download of an AI character right when you pick it.</p>
+      </description>
+    </release>
     <release version="0.6.0" date="2026-12-07">
       <description>
         <p>A new, smoother window, a sound editor with fades, volume, speed and backwards, sound stacks, backups of voices, sounds and settings, and an AppImage.</p>

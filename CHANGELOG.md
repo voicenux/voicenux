@@ -2,6 +2,12 @@
 
 What each release brings, newest first. The [GitHub releases](https://github.com/voicenux/voicenux/releases) add every commit that went into it.
 
+## v0.6.1
+
+_2026-12-09_
+
+A small patch. Voicenux no longer closes when you add a voice in **Find AI voices**. And when you pick an AI character in **Voicelab** that is not downloaded yet, it offers the download right away.
+
 ## v0.6.0
 
 _2026-12-07_
