@@ -4,39 +4,39 @@ Hash: SHA512
 Architectures: amd64
 Codename: trixie
 Components: main
-Date: Mon, 07 Dec 2026 16:03:38 +0000
+Date: Wed, 09 Dec 2026 22:37:44 +0000
 Label: voicenux
 Origin: voicenux
 Suite: trixie
 MD5Sum:
- 5bbe1127554fe8ef17678ea412b44b2d             1080 Packages
- feaf4353956f573b4e95a8124886337e              709 Packages.gz
- 126abc8bb6eacfb47a9b531b5283808a              140 Release
+ cda242e83ef48f41046d9e3ed0e205b6             2160 Packages
+ 296ae448da6441442598230407c2fda5              839 Packages.gz
+ f4e49b77067f716a21e1a7e7ea52b32e              140 Release
 SHA1:
- 76c603396659e9187adc656488b9093a4734e174             1080 Packages
- ce6d02b3315e8672b23d6c9ff03923ad0451c0e1              709 Packages.gz
- 99c29f0e7ef96ee1ce30a54674cc0bd86c906745              140 Release
+ f89dce547562a183199184c3833d31d7e98dd692             2160 Packages
+ bd83de36ca36996f2d04a4128b4c355201e4197a              839 Packages.gz
+ 54581bd4d44c52700d5f2e4a2a9d1660afd33c77              140 Release
 SHA256:
- 67f02e3978ea993e4e7639cf51ac30fc3d81e217ccafe4f307cfebb80dcb87f2             1080 Packages
- 59b8eb96944b11c5296eccd918511f754e8b0065ebacbcc5ffb517cde3e16b7c              709 Packages.gz
- acf9ab18a6f075a767a0d2dd5dcc9786121a882ec72df9e628ec4e1abb77696d              140 Release
+ 791df773c5313dded3fba9ad9f341e9ac0a9ef1de13c10c3f4ae146588ad9ff8             2160 Packages
+ a06e3cc244a932a229a9138ab9ebe871fd6bef75c80c3c76cacc7c4b47b632c3              839 Packages.gz
+ 82866a756281606a2c6a93c1cd71101a84165d578e7f061efcbd159d14d615d4              140 Release
 SHA512:
- f79768158ccf8eef21a80ede00f12b0da059a39100fcb5d7c68e67313ceaf0cc1fb14558c5e33eccaaf7b8a0ba1b0857e7708de781f40ff53fdf0ad47bbafed1             1080 Packages
- 8b9aea900a5754eaca0d210c4fc5f79c2ff85582aaa5d02287eb3d0caf8710ff0c8f055f52183a1af42e97775af908231350afd34209c906b0e318584a3de2e1              709 Packages.gz
- d916dbd2bb5f771d2d3dbb733f9ef506011020fa07d8ed04f1da25755b9ce83b5eaa2645cc3cc8cad2d97750616a1924acb227108e66eafe731a0d99ae16bd9c              140 Release
+ c3d9d2162ad4016fa61363eece07dec3e579fc87c44d223812944bb684ac8ca7d37cce097314a548723ad07c3fa7167c7838a1590f4cbd8eea39a75e5355ec5b             2160 Packages
+ 5abaa8aa632dee6cd91ad7fd0f757f9edde12ce1449a97a4ed1cfe340d923f4fcc835771f4977595d35f51f4631f31dde0d22450b8820df1c48e7d116ac1ec9b              839 Packages.gz
+ 6d6954719ee1b44f965fc62604cd1ab383f85fb105385698bbde6694ff8582fd77fc937b69bf745072a61bd92dabbe91afddd23324b87baadc2e5ff64ba8edec              140 Release
 -----BEGIN PGP SIGNATURE-----
 
-iQIzBAEBCgAdFiEEkffIdC1edQA/0UoPUGbRSHIi7fAFAmsW2NoACgkQUGbRSHIi
-7fBnFhAAqMqKmn5a28b42zFD5aUBeAuzAoEzXMOvHVrUZCcsRg76vq/x0WVl8W34
-APfQBBF+2QXB11PJaiSRCce62GWzZNHugBqSTtrl9MAfkk032JZMwecubIqSnxYy
-kR6eK+uX070hRIfQEaMy7sUy0JdF1vAZZGZoy6o5qVF6AmcQOcuL629jIbtvaBd8
-+JnVAWgeldZKUz1l9lPpPZMqvJ2YzK2ZLlSFIWiiR3TAs0gNj3l6BXoEUSyy3YWi
-Sn3bkMDyYf1di8yFcewpcT+9y/w6hI1/lCLxW03Z/9nLATH4bXJ5dqe/nlHnBTR9
-mKY1rmoeUo1c2u23wEJm57FGiF1figtNPLfZdE4C/LiVNOhgjeNworJwLJDC2XKt
-7XaFfQ1TrpBoSIKUzqpBW34j1UIdiqxlKRSbgx3jMrw0DQGvagJOx53LGD5fJrxX
-7DdRwgC5alxyap7R6QQqDBUfqxISiSsyAcP6/86Xro5hubjxq8LAVjGUAicl9gVQ
-HLsIko2UVQXxRGFO5WqjGIXsH9Y5acpwDawBsAzNKzPK16mT8drGI2qe0dnCzMxz
-pmBD0LqwAhk7mcrRjHILuo9ne+56O1/NbXi7mGG/r5AqFw4k9zHUyy+dgQGmdRIl
-tdvQVpbFziFnZm7nC66ZLNaL68EiHNrBpaaRr2j2tt3PnGIeiWQ=
-=NPGN
+iQIzBAEBCgAdFiEEkffIdC1edQA/0UoPUGbRSHIi7fAFAmsZ2DgACgkQUGbRSHIi
+7fDTEg//bS5mSNr3YLZLbTKLY0Hz8HOwgGLATJCkhMe0VxexPsBfV45JrzBnvB85
+o51arcuy7G9bCgbYkP+RsECiC+LdInOI8wfpQG017wk+STqSWa8rugAfi1FYX1fh
+4Bjl1cvkJh2rjl09ppxmrbJGcQF1lbyvupIYnUwPlobTPAB63nOvfzLTrWOi0UcE
+5cLOKBfZtGZp8iE2N9UaVo1EV0xxM8UqbiVbHC35Z0gob2kpyLIlMexTpluzm7pE
+pzZff+UiTZ/asWh/4x/G+NAtac81rW/Ec4YFqPmVclQhMJZpPm5vID8yT3gM0Zpa
+lVdZCQUi9SPCbvlnDFnxVBfR88auXpx3e/RFmV70e6x8YPOZvUJ/o12XsiLytnak
+zGi4bkdGkWSFs8B09DyFnekHTBApqM55n91PKS4X6TIQDqQYfYujuV4OrPEbJVvd
+TnSQBm1PIzkB9mulnmTek4NVd7oZXKhdXxp8NmFgCemxEQ+jFYotDEfGZnMv0hxC
+YyHDyHM5MKv48Ys/Ns2E4eenaEEmvUCBRMekkCDMPB+XWV0XAJKEEGPrG1Nl8O4K
+m9nNuDMUEkDxV3UcjI5r5p2sYOmMfdQ8Cn3nDorKa7BlcXS1EZKPH1Ip7puEVmxF
+bIiTWFI1ITkufUj1n3qO2DI0FbVioohB0qXpsUCzMrP8ybR1izA=
+=Ua35
 -----END PGP SIGNATURE-----
