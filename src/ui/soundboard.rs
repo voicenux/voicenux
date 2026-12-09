@@ -854,10 +854,11 @@ pub fn edit_closed(s: &mut Ui, e: SoundEdit) {
 }
 
 fn edit_name(s: &mut Ui) -> &mut TextEdit {
-    match s.dialogs.last_mut() {
-        Some(Dialog::SoundEdit(e)) => &mut e.name,
-        _ => unreachable!("the sound editor is on top"),
-    }
+    let e = s.dialogs.iter_mut().rev().find_map(|d| match d {
+        Dialog::SoundEdit(e) => Some(e),
+        _ => None,
+    });
+    &mut e.expect("the sound editor is open").name
 }
 
 pub fn edit_view(s: &Ui, p: &Pal, e: &SoundEdit, key: &str, max_h: f32) -> El {

@@ -334,12 +334,13 @@ fn api_ask(p: &Pal, peer: &crate::api::Peer) -> El {
     )
 }
 
-/// The name field of the folder dialog on top.
+/// The name field of the folder dialog.
 fn folder_edit(s: &mut Ui) -> &mut TextEdit {
-    match s.dialogs.last_mut() {
-        Some(Dialog::FolderName(f)) => &mut f.name,
-        _ => unreachable!("the folder dialog is on top"),
-    }
+    let f = s.dialogs.iter_mut().rev().find_map(|d| match d {
+        Dialog::FolderName(f) => Some(f),
+        _ => None,
+    });
+    &mut f.expect("the folder dialog is open").name
 }
 
 fn folder_name(p: &Pal, f: &FolderName) -> El {

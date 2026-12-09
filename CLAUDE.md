@@ -105,7 +105,8 @@
   dialog is one `ui::dialogs::Dialog`; a click next to it closes it, a dialog that would lose
   something passes `click_outside: false` to `widgets::dialog_frame`.
 - Rune draws a frame only when `poll` says something changed: return true only then. Text fields
-  of dialogs bind with `on_edit(fn)`, a plain function that finds the dialog on top.
+  of dialogs bind with `on_edit(fn)`, a plain function that finds its dialog anywhere in the
+  stack: Rune calls it too when another dialog opens on top and takes the focus.
 - Background sounds are real recordings: CC0 loops from Freesound in `data/ambience`, built into the
   app and listed in its `SOURCES.md`. `scripts/ambience.sh` cuts and levels them; add new ones
   there. Sounds made in code were tried and dropped: they sounded fake. Starter sounds come from

@@ -33,10 +33,11 @@ pub fn open(s: &mut Ui, on_pick: impl Fn(&mut Ui, &str) + 'static) {
 }
 
 fn picker(s: &mut Ui) -> &mut Picker {
-    match s.dialogs.last_mut() {
-        Some(Dialog::Picture(p)) => p,
-        _ => unreachable!("the picker is on top"),
-    }
+    let p = s.dialogs.iter_mut().rev().find_map(|d| match d {
+        Dialog::Picture(p) => Some(p),
+        _ => None,
+    });
+    p.expect("the picker is open")
 }
 
 fn search_edit(s: &mut Ui) -> &mut TextEdit {

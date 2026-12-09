@@ -89,10 +89,7 @@ fn finder(s: &mut Ui) -> Option<&mut FindVoices> {
 }
 
 fn search_edit(s: &mut Ui) -> &mut TextEdit {
-    match s.dialogs.last_mut() {
-        Some(Dialog::FindVoices(f)) => &mut f.search,
-        _ => unreachable!("the voice search is on top"),
-    }
+    &mut finder(s).expect("the voice search is open").search
 }
 
 fn off_thread(tx: &Sender<Msg>, work: impl FnOnce() -> Msg + Send + 'static) {
