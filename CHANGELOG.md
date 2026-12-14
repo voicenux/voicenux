@@ -2,6 +2,12 @@
 
 What each release brings, newest first. The [GitHub releases](https://github.com/voicenux/voicenux/releases) add every commit that went into it.
 
+## v0.6.2
+
+_2026-12-14_
+
+A small patch for shortcuts, mostly on GNOME. **Set up shortcuts** now works after you closed the desktop's dialog, **Change shortcuts** opens GNOME Settings, and the keys show as keycaps. To change the key of a voice or sound that your desktop already saved, Voicenux now takes you to the desktop's settings, and on KDE **Remove** frees the key right away.
+
 ## v0.6.1
 
 _2026-12-09_

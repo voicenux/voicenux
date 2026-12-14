@@ -74,6 +74,11 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.6.2" date="2026-12-14">
+      <description>
+        <p>Shortcuts work on GNOME: Set up shortcuts after you closed the dialog, Change shortcuts, and the keys show as keycaps. A voice or sound key your desktop saved changes in the desktop settings.</p>
+      </description>
+    </release>
     <release version="0.6.1" date="2026-12-09">
       <description>
         <p>Voicenux no longer closes when you add a voice in Find AI voices, and Voicelab offers the download of an AI character right when you pick it.</p>
