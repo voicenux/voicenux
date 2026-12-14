@@ -46,3 +46,27 @@ Description: voice changer for Linux
  that finds sounds on MyInstants, and Voicelab to build your own voices from
  26 effects. Global shortcuts, a tray icon and a command line control it.
 
+Package: voicenux
+Version: 0.6.2~deb13
+Architecture: amd64
+Maintainer: Felitendo <felitendoyt@gmail.com>
+Depends: libc6 (>= 2.39), libgcc-s1 (>= 4.2), libpipewire-0.3-0t64 (>= 0.3.1), pipewire, wireplumber, libvulkan1, libxkbcommon-x11-0
+Recommends: xdg-desktop-portal
+Filename: ./voicenux_0.6.2~deb13_amd64.deb
+Size: 38814612
+MD5sum: 4ad7c0a564cd2864dad0b5d05e2daaac
+SHA1: ceab7ccb032f3ea1b27ced1ea581bec32525c747
+SHA256: f48e9022458858ae85854fcb537e6432f9516a1f4c85c483bc61daefdf63c8fe
+Section: sound
+Priority: optional
+Homepage: https://github.com/voicenux/voicenux
+Description: voice changer for Linux
+ Change your voice in real time in Discord, games, OBS and any other app.
+ Voicenux adds the Voicenux Microphone to PipeWire: apps that pick it hear
+ your changed voice.
+ .
+ It comes with 69 voices, from Baby and Robot to Demon and Underwater, AI
+ voices for NVIDIA and AMD graphics cards, background sounds, a soundboard
+ that finds sounds on MyInstants, and Voicelab to build your own voices from
+ 26 effects. Global shortcuts, a tray icon and a command line control it.
+

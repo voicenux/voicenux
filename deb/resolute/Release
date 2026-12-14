@@ -1,23 +1,23 @@
 Architectures: amd64
 Codename: resolute
 Components: main
-Date: Wed, 09 Dec 2026 22:37:44 +0000
+Date: Mon, 14 Dec 2026 09:40:03 +0000
 Label: voicenux
 Origin: voicenux
 Suite: resolute
 MD5Sum:
- 4f9b60e40f8aa3bddb08037a6676f1a1             2184 Packages
- 1f2eeba8b79373415f352bf42cbea641              843 Packages.gz
- a776f4680f9f67daf495139a5c37ddf1              144 Release
+ dc5fd55d0f3ae2cbbe490d5a66da7b1e             3276 Packages
+ 1a1203df5d122d41319c729d782c5d9b              960 Packages.gz
+ 1b9b297d0924c6c53d56caf289629f69              144 Release
 SHA1:
- 8126be136ef90cb20e632450be383764107267ca             2184 Packages
- 424c38d83307b78d2c074b9d69998c4f050c51b4              843 Packages.gz
- 5a51597ae496a79acb0efe8612bf21ede46b7f13              144 Release
+ 59452aaea8bd99f10412b82ef1299993efe315b2             3276 Packages
+ bdfc543e931e6a833bdd63e7a5dfc9ea6d5b52cd              960 Packages.gz
+ dd6299b702e120930b18ee701407939d181deded              144 Release
 SHA256:
- 1b06af0f00db2912658f81aab2fc42f52d8b000ead4410fe1a89648fbcc81431             2184 Packages
- 60a4b419f6f61b055cfd1fbde20ef1a799d70a72393d8a85d676a67a180c5316              843 Packages.gz
- 7a54b3bad196fe20fdef17dbbcbc523b29e097aa4b98dd85a7099ac98c211706              144 Release
+ cc59f51420b1cde5a7bdf29fa3d1c3969ec2be6f08adacd8df6316570ec53e3e             3276 Packages
+ 783d374ac718f608abdab3f872621297c18dce14fd93776135884969d400dc05              960 Packages.gz
+ 7dcbcbf8c0666fae954c666f05fcad8eb08b7d102468e5df670c8fa217c4521a              144 Release
 SHA512:
- 239532664043165e84942c48378468b43bb6f7a0c00dde91244a131669aabcee53dccbc6627a6b8794dc2565be25e555ad73e818dd1ead91daa49b4a25f36de4             2184 Packages
- 3c036cb1963b20b88db7be0ceb1485a13eb1c932a4d191ec8db40a3fb54464a59ff5cfe714b9a304b5480b9d0e36c27f40d2845ec32228a7cee7cb01787a128c              843 Packages.gz
- 42cf12dea95debe62fde9b936a6164a163c99a5c50a82817d13c2efae2873d577c3beb29d9a1e4a09f9dcbb0520ff324a908d7c4d107306e1f00fe1d7552b1b2              144 Release
+ 2dfe11c7c93e5d8ef0b99dbecb53a2e006e6a66d45143e933cfa7e5148f420490abd4f858bfa56b04c5dab2c980425055f2aa917a870ce29d3b7085d0e91db45             3276 Packages
+ 935696ba2c793e817673d91f65f06381aa8c81d6dab11440ea5503c69a76c95896ee66dfec1642e2ab530265013794898c05c75fc92fdefcbb5118e73eb46212              960 Packages.gz
+ 24c6fe41261e821e7059972d7c9cee3a5f3aa9ae053802dbeb253654ddafe0fef01a2148daa7058342fbbf66c5b721236f0744031d4a27144e21aca765796b8a              144 Release

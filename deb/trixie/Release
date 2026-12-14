@@ -1,23 +1,23 @@
 Architectures: amd64
 Codename: trixie
 Components: main
-Date: Wed, 09 Dec 2026 22:37:44 +0000
+Date: Mon, 14 Dec 2026 09:40:02 +0000
 Label: voicenux
 Origin: voicenux
 Suite: trixie
 MD5Sum:
- cda242e83ef48f41046d9e3ed0e205b6             2160 Packages
- 296ae448da6441442598230407c2fda5              839 Packages.gz
- f4e49b77067f716a21e1a7e7ea52b32e              140 Release
+ 0d9962d9639a3e8bea13f6c1b405c445             3240 Packages
+ 6be93e4e62fb0c9499d6c356c26dada0              957 Packages.gz
+ 9847e409de0ef747b5fb3e04c259b378              140 Release
 SHA1:
- f89dce547562a183199184c3833d31d7e98dd692             2160 Packages
- bd83de36ca36996f2d04a4128b4c355201e4197a              839 Packages.gz
- 54581bd4d44c52700d5f2e4a2a9d1660afd33c77              140 Release
+ 1bdd14c7bcddd2d6ab093a895d6fe8c0f5cf03ec             3240 Packages
+ a5e4abbfee358644e15f09fef0b46ce6fefd6c89              957 Packages.gz
+ 2e67fe9b1cd6d308ca1e396a153846fb7606ec6c              140 Release
 SHA256:
- 791df773c5313dded3fba9ad9f341e9ac0a9ef1de13c10c3f4ae146588ad9ff8             2160 Packages
- a06e3cc244a932a229a9138ab9ebe871fd6bef75c80c3c76cacc7c4b47b632c3              839 Packages.gz
- 82866a756281606a2c6a93c1cd71101a84165d578e7f061efcbd159d14d615d4              140 Release
+ e0e29770362fe4bc6bb9dcdc7dc09bcf88683745a9a4e57146209c6bfdcb992a             3240 Packages
+ 7d7d829770053110e879e4b8c13ac80e3606652e8d270127fb24d14ec680376c              957 Packages.gz
+ 06b6adcc4a0fa801c539e29b4a97706cdd5fc950d6c3854dc8f796a03c112c3f              140 Release
 SHA512:
- c3d9d2162ad4016fa61363eece07dec3e579fc87c44d223812944bb684ac8ca7d37cce097314a548723ad07c3fa7167c7838a1590f4cbd8eea39a75e5355ec5b             2160 Packages
- 5abaa8aa632dee6cd91ad7fd0f757f9edde12ce1449a97a4ed1cfe340d923f4fcc835771f4977595d35f51f4631f31dde0d22450b8820df1c48e7d116ac1ec9b              839 Packages.gz
- 6d6954719ee1b44f965fc62604cd1ab383f85fb105385698bbde6694ff8582fd77fc937b69bf745072a61bd92dabbe91afddd23324b87baadc2e5ff64ba8edec              140 Release
+ 57881f8527649c4e4e834d36e05bfbe5cccb58d28ab5509e8c595f693e21bde7ce228d0d915dad62bb5c7f80feeee56c7a8c500a2b30b439e0c8a9643f3dd251             3240 Packages
+ 3975ab2d5f57f4e89dc5edc0fb8ab865b9a147cffdef2ab9c8abfc4b8994010d2c6bef4d4328e8eb91db08f3ce3d561ba13c63bf73a6a315bd6531bf6720f2bd              957 Packages.gz
+ e2815cc7fb957dc65e2b28b684aa0e26775a29b0ada5a5321e8cce32e694889950deabcb6415bc2e6cad7aedd8f6df4ab87cd9118d67849dd995fdd9e2f0c7dd              140 Release
