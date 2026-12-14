@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use ashpd::desktop::global_shortcuts::{BindShortcuts, BindShortcutsOptions, GlobalShortcuts, NewShortcut};
+use ashpd::desktop::global_shortcuts::{BindShortcuts, BindShortcutsOptions, GlobalShortcuts, NewShortcut, Shortcut};
 use ashpd::desktop::{CreateSessionOptions, ResponseError, Session};
 use futures_util::StreamExt;
 
@@ -101,11 +101,7 @@ pub fn start(st: &St, handle: &Handle, run: Rc<dyn Fn(&str)>) {
             let (st, handle) = (st.clone(), handle.clone());
             crate::exec::spawn(async move {
                 while let Some(ev) = changed.next().await {
-                    handle.borrow_mut().bound = ev
-                        .shortcuts()
-                        .iter()
-                        .map(|s| (s.id().to_string(), s.trigger_description().to_string()))
-                        .collect();
+                    handle.borrow_mut().bound = bound(ev.shortcuts());
                     st.notify(Change::Settings);
                 }
             });
@@ -146,7 +142,7 @@ async fn bind(st: &St, handle: &Handle) {
     match result {
         Ok(r) => {
             let mut h = handle.borrow_mut();
-            h.bound = r.shortcuts().iter().map(|s| (s.id().to_string(), s.trigger_description().to_string())).collect();
+            h.bound = bound(r.shortcuts());
         }
         Err(e) => log::warn!("binding shortcuts failed: {e}"),
     }
@@ -170,6 +166,32 @@ async fn bind_new(proxy: &GlobalShortcuts, handle: &Handle, list: &[NewShortcut]
     let session = Rc::new(proxy.create_session(CreateSessionOptions::default()).await?);
     handle.borrow_mut().session = Some(session.clone());
     request(proxy, &session, list).await
+}
+
+fn bound(list: &[Shortcut]) -> HashMap<String, String> {
+    list.iter().map(|s| (s.id().to_string(), described(s.trigger_description()))).collect()
+}
+
+/// GNOME describes a trigger as "Press <Control><Alt>v", in its own language. That becomes
+/// "Ctrl+Alt+V", like the other desktops say it.
+fn described(text: &str) -> String {
+    let Some(start) = text.find('<') else { return text.to_string() };
+    let mut rest = text[start..].split_whitespace().next().unwrap_or("");
+    let mut parts = Vec::new();
+    while let Some((m, r)) = rest.strip_prefix('<').and_then(|r| r.split_once('>')) {
+        parts.push(match m {
+            "Control" | "Primary" => "CTRL",
+            "Alt" => "ALT",
+            "Shift" => "SHIFT",
+            "Super" | "Meta" | "Hyper" => "LOGO",
+            _ => return text.to_string(),
+        });
+        rest = r;
+    }
+    if rest.is_empty() {
+        return text.to_string();
+    }
+    pretty(&format!("{}+{rest}", parts.join("+")))
 }
 
 /// Binds again, for example after a voice got a shortcut. The desktop may ask the user.
@@ -268,5 +290,13 @@ mod tests {
     fn pretty_triggers() {
         assert_eq!(pretty("CTRL+ALT+v"), "Ctrl+Alt+V");
         assert_eq!(pretty("LOGO+F5"), "Super+F5");
+    }
+
+    #[test]
+    fn gnome_descriptions() {
+        assert_eq!(described("Press <Control><Alt>v"), "Ctrl+Alt+V");
+        assert_eq!(described("Drücke <Shift><Control><Alt>Right oder <Super>x"), "Shift+Ctrl+Alt+Right");
+        assert_eq!(described("Ctrl+Alt+V"), "Ctrl+Alt+V");
+        assert_eq!(described("Press F5"), "Press F5");
     }
 }
