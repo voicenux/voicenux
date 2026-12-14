@@ -10,10 +10,11 @@ use crate::i18n::t;
 use crate::shortcuts;
 use crate::state::St;
 
-/// What a shortcut id is bound to: the desktop's name for it, or the keys we asked for.
+/// What a shortcut id is bound to: the desktop's name for it, or the keys we asked for. The
+/// desktop's answer wins, since it may keep other keys than we asked for, or none.
 pub fn shown(st: &St, id: &str) -> Option<String> {
-    if let Some(b) = st.keys.borrow().bound.get(id).filter(|s| !s.is_empty()) {
-        return Some(b.clone());
+    if let Some(b) = st.keys.borrow().bound.get(id) {
+        return Some(b.clone()).filter(|s| !s.is_empty());
     }
     st.config.borrow().shortcuts.get(id).map(|k| shortcuts::pretty(k))
 }
@@ -39,6 +40,9 @@ pub struct Recording {
     pub what: String,
     /// The keys pressed, in the portal's syntax.
     pub picked: Option<String>,
+    /// The desktop's keys ("" for none) when it has saved this shortcut and can show its
+    /// settings. Then only they change the keys, so the dialog records nothing.
+    pub saved: Option<String>,
 }
 
 pub fn record(s: &mut Ui, id: &str, what: &str) {
@@ -46,7 +50,8 @@ pub fn record(s: &mut Ui, id: &str, what: &str) {
         s.toast(t("Your desktop has no global shortcuts"));
         return;
     }
-    s.open_dialog(Dialog::Shortcut(Recording { id: id.to_string(), what: what.to_string(), picked: None }));
+    let saved = s.st.keys.borrow().bound.get(id).cloned().filter(|_| shortcuts::has_settings(&s.st.keys));
+    s.open_dialog(Dialog::Shortcut(Recording { id: id.to_string(), what: what.to_string(), picked: None, saved }));
 }
 
 /// Saves the keys, or removes them with None, and binds them again: the desktop may ask.

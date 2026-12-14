@@ -2644,3 +2644,9 @@ msgstr "Kenar çubuğunun altında, Voicenux'u Ko-fi'de desteklemek için."
 
 msgid "Donate"
 msgstr "Bağış yap"
+
+msgid "Your desktop has saved this shortcut, so you change its keys in your desktop's settings."
+msgstr "Masaüstün bu kısayolu kaydetti, bu yüzden tuşlarını masaüstünün ayarlarından değiştirirsin."
+
+msgid "Change in settings"
+msgstr "Ayarlarda değiştir"

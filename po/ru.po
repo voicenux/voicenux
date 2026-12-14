@@ -2644,3 +2644,9 @@ msgstr "Внизу боковой панели, чтобы поддержать 
 
 msgid "Donate"
 msgstr "Поддержать"
+
+msgid "Your desktop has saved this shortcut, so you change its keys in your desktop's settings."
+msgstr "Рабочий стол сохранил это сочетание, поэтому клавиши меняются в его настройках."
+
+msgid "Change in settings"
+msgstr "Изменить в настройках"

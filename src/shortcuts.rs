@@ -38,15 +38,15 @@ pub struct Shortcuts {
 
 pub type Handle = Rc<RefCell<Shortcuts>>;
 
-/// The shortcuts to bind, only those whose id passes `keep`.
-fn wanted(st: &St, keep: impl Fn(&str) -> bool) -> Vec<NewShortcut> {
+/// The shortcuts to bind, only those whose id passes `keep`, and their ids.
+fn wanted(st: &St, keep: impl Fn(&str) -> bool) -> (Vec<String>, Vec<NewShortcut>) {
     let c = st.config.borrow();
-    let mut list: Vec<NewShortcut> = ACTIONS
+    let mut list: Vec<(String, NewShortcut)> = ACTIONS
         .iter()
         .filter(|(id, _, _)| keep(id))
         .map(|(id, desc, keys)| {
             let keys = c.shortcuts.get(*id).map(String::as_str).unwrap_or(keys);
-            NewShortcut::new(*id, t_dyn(desc)).preferred_trigger(Some(keys))
+            (id.to_string(), NewShortcut::new(*id, t_dyn(desc)).preferred_trigger(Some(keys)))
         })
         .collect();
     for (id, keys) in c.shortcuts.iter().filter(|(id, _)| id.contains(':') && keep(id)) {
@@ -59,10 +59,10 @@ fn wanted(st: &St, keep: impl Fn(&str) -> bool) -> Vec<NewShortcut> {
             _ => None,
         };
         if let Some(name) = name {
-            list.push(NewShortcut::new(id.clone(), name).preferred_trigger(Some(keys.as_str())));
+            list.push((id.clone(), NewShortcut::new(id.clone(), name).preferred_trigger(Some(keys.as_str()))));
         }
     }
-    list
+    list.into_iter().unzip()
 }
 
 /// Connects to the portal and binds the shortcuts, if the user has set them up before.
@@ -127,17 +127,21 @@ async fn bind(st: &St, handle: &Handle) {
         (p, s)
     };
     let used = std::mem::replace(&mut handle.borrow_mut().used, true);
-    let list = wanted(st, |_| true);
-    let mut result = request(&proxy, &session, &list).await;
+    let had = handle.borrow().bound.clone();
+    let (ids, list) = wanted(st, |_| true);
+    // KDE keeps a shortcut that the session no longer asks for, until the session ends. So a
+    // removed one needs a new session.
+    let mut fresh = used && had.keys().any(|id| !ids.contains(id));
+    let mut result = if fresh { bind_new(&proxy, handle, &list).await } else { request(&proxy, &session, &list).await };
     // GNOME binds only once per session and says no to a second time, even after the user
     // closed its dialog. So bind in a new session. (Closing its dialog gives the same answer.)
-    if used && matches!(result, Err(ashpd::Error::Response(ResponseError::Other))) {
-        let had = handle.borrow().bound.clone();
+    if used && !fresh && matches!(result, Err(ashpd::Error::Response(ResponseError::Other))) {
+        fresh = true;
         result = bind_new(&proxy, handle, &list).await;
-        // Closing the old session dropped its keys. Get them back if the user said no to the new ones.
-        if result.is_err() && !had.is_empty() {
-            result = bind_new(&proxy, handle, &wanted(st, |id| had.contains_key(id))).await;
-        }
+    }
+    // Closing the old session dropped its keys. Get them back if the user said no to the new ones.
+    if fresh && result.is_err() && !had.is_empty() {
+        result = bind_new(&proxy, handle, &wanted(st, |id| had.contains_key(id)).1).await;
     }
     match result {
         Ok(r) => {
@@ -205,30 +209,50 @@ pub fn rebind(st: &St, handle: &Handle) {
 
 /// Opens the desktop's own shortcut settings when it has them, otherwise binds again.
 pub fn configure(st: &St, handle: &Handle) {
-    let (Some(proxy), Some(session)) = ({
-        let h = handle.borrow();
-        (h.proxy.clone(), h.session.clone())
-    }) else {
+    if handle.borrow().proxy.is_none() {
         return;
-    };
-    if handle.borrow().bound.is_empty() {
-        rebind(st, handle);
-    } else if proxy.version() >= 2 {
-        crate::exec::spawn(async move {
-            if let Err(e) = proxy.configure_shortcuts(&session, None, Default::default()).await {
-                log::warn!("cannot open the shortcut settings: {e}");
-            }
-        });
-    } else if !gnome_settings() {
+    }
+    if handle.borrow().bound.is_empty() || !open_settings(handle) {
         rebind(st, handle);
     }
 }
 
+/// Whether the desktop can show its own shortcut settings. Once it has saved a shortcut, only
+/// they change its keys: the desktop ignores the keys Voicenux asks for then.
+pub fn has_settings(handle: &Handle) -> bool {
+    handle.borrow().proxy.as_ref().is_some_and(|p| p.version() >= 2 || gnome_settings_found())
+}
+
+/// Opens the desktop's own shortcut settings. False when it has none.
+pub fn open_settings(handle: &Handle) -> bool {
+    let (Some(proxy), Some(session)) = ({
+        let h = handle.borrow();
+        (h.proxy.clone(), h.session.clone())
+    }) else {
+        return false;
+    };
+    if proxy.version() < 2 {
+        return gnome_settings();
+    }
+    crate::exec::spawn(async move {
+        if let Err(e) = proxy.configure_shortcuts(&session, None, Default::default()).await {
+            log::warn!("cannot open the shortcut settings: {e}");
+        }
+    });
+    true
+}
+
 /// GNOME 50 and older cannot open their shortcut settings through the portal, and binding
-/// the same keys again shows nothing. Its Settings list them under Apps, so open that page.
+/// the same keys again shows nothing. Its Settings list them under Apps.
+fn gnome_settings_found() -> bool {
+    std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.split(':').any(|d| d == "GNOME"))
+        && std::env::var_os("PATH")
+            .is_some_and(|p| std::env::split_paths(&p).any(|d| d.join("gnome-control-center").is_file()))
+}
+
+/// Opens GNOME Settings at the page of Voicenux.
 fn gnome_settings() -> bool {
-    let gnome = std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.split(':').any(|d| d == "GNOME"));
-    if !gnome {
+    if !gnome_settings_found() {
         return false;
     }
     match std::process::Command::new("gnome-control-center").args(["applications", crate::app::APP_ID]).spawn() {

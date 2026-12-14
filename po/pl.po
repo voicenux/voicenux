@@ -2644,3 +2644,9 @@ msgstr "Na dole paska bocznego, by wesprzeć Voicenux na Ko-fi."
 
 msgid "Donate"
 msgstr "Wesprzyj"
+
+msgid "Your desktop has saved this shortcut, so you change its keys in your desktop's settings."
+msgstr "Twój pulpit zapisał ten skrót, więc klawisze zmienisz w ustawieniach pulpitu."
+
+msgid "Change in settings"
+msgstr "Zmień w ustawieniach"

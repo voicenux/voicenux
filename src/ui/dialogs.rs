@@ -92,7 +92,9 @@ pub fn on_key(s: &mut Ui, ev: &KeyEvent, tx: &mut Tx) -> bool {
                 s.close_dialog();
                 return true;
             }
-            if let Some(tr) = keys::trigger(ev) {
+            if r.saved.is_none()
+                && let Some(tr) = keys::trigger(ev)
+            {
                 r.picked = Some(tr);
             }
             true
@@ -429,15 +431,34 @@ fn folder_name(p: &Pal, f: &FolderName) -> El {
 
 fn shortcut(p: &Pal, r: &keys::Recording) -> El {
     let close = |s: &mut Ui| s.close_dialog();
-    let shown = r.picked.as_deref().map(crate::shortcuts::pretty);
-    let save = widgets::button(p, "keys-save", None, t("Save"), Kind::Primary);
-    let save = match &r.picked {
-        Some(_) => save.on_press(|s: &mut Ui| {
-            if let Some(Dialog::Shortcut(r)) = s.dialogs.pop() {
-                keys::apply(&s.st, &r.id, r.picked);
-            }
-        }),
-        None => save.opacity(0.45).disabled(true),
+    let (hint, shown, empty, ok) = match &r.saved {
+        // The desktop keeps the keys it saved: only its settings change them.
+        Some(saved) => (
+            t("Your desktop has saved this shortcut, so you change its keys in your desktop's settings."),
+            Some(saved.clone()).filter(|k| !k.is_empty()),
+            t("Not set"),
+            widgets::button(p, "keys-settings", None, t("Change in settings"), Kind::Primary).on_press(|s: &mut Ui| {
+                s.close_dialog();
+                crate::shortcuts::open_settings(&s.st.keys);
+            }),
+        ),
+        None => {
+            let save = widgets::button(p, "keys-save", None, t("Save"), Kind::Primary);
+            let save = match &r.picked {
+                Some(_) => save.on_press(|s: &mut Ui| {
+                    if let Some(Dialog::Shortcut(r)) = s.dialogs.pop() {
+                        keys::apply(&s.st, &r.id, r.picked);
+                    }
+                }),
+                None => save.opacity(0.45).disabled(true),
+            };
+            (
+                t("Press the keys you want, for example Ctrl+Alt+1."),
+                r.picked.as_deref().map(crate::shortcuts::pretty),
+                t("Waiting for keys…"),
+                save,
+            )
+        }
     };
     col()
         .w_full()
@@ -449,12 +470,7 @@ fn shortcut(p: &Pal, r: &keys::Recording) -> El {
                 .pb(22.0)
                 .gap(14.0)
                 .items_center()
-                .child(
-                    text(t("Press the keys you want, for example Ctrl+Alt+1.").to_string())
-                        .font(ty::BODY)
-                        .color(p.dim)
-                        .wrap(),
-                )
+                .child(text(hint.to_string()).font(ty::BODY).color(p.dim).wrap())
                 .child(
                     el().w_full()
                         .h(70.0)
@@ -464,7 +480,7 @@ fn shortcut(p: &Pal, r: &keys::Recording) -> El {
                         .border(1.0, if shown.is_some() { p.accent.alpha(0.6) } else { p.line })
                         .child(match &shown {
                             Some(k) => widgets::keycaps(p, k).scale(1.3),
-                            None => text(t("Waiting for keys…").to_string()).font(ty::HEADING).color(p.faint),
+                            None => text(empty.to_string()).font(ty::HEADING).color(p.faint),
                         }),
                 )
                 .child(
@@ -477,7 +493,7 @@ fn shortcut(p: &Pal, r: &keys::Recording) -> El {
                                 }
                             },
                         ))
-                        .child(save),
+                        .child(ok),
                 ),
         )
         .focusable(true)
