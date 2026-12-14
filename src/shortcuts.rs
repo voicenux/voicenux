@@ -5,8 +5,8 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use ashpd::desktop::global_shortcuts::{BindShortcutsOptions, GlobalShortcuts, NewShortcut};
-use ashpd::desktop::{CreateSessionOptions, Session};
+use ashpd::desktop::global_shortcuts::{BindShortcuts, BindShortcutsOptions, GlobalShortcuts, NewShortcut};
+use ashpd::desktop::{CreateSessionOptions, ResponseError, Session};
 use futures_util::StreamExt;
 
 use crate::i18n::{fill, t, t_dyn};
@@ -27,7 +27,10 @@ pub const ACTIONS: &[(&str, &str, &str)] = &[
 
 #[derive(Default)]
 pub struct Shortcuts {
-    portal: Option<Rc<(GlobalShortcuts, Session<GlobalShortcuts>)>>,
+    proxy: Option<Rc<GlobalShortcuts>>,
+    session: Option<Rc<Session<GlobalShortcuts>>>,
+    /// The session had a bind already.
+    used: bool,
     /// What the desktop says each shortcut is bound to, like "Ctrl+Alt+V".
     pub bound: HashMap<String, String>,
     pub unavailable: bool,
@@ -35,16 +38,18 @@ pub struct Shortcuts {
 
 pub type Handle = Rc<RefCell<Shortcuts>>;
 
-fn wanted(st: &St) -> Vec<NewShortcut> {
+/// The shortcuts to bind, only those whose id passes `keep`.
+fn wanted(st: &St, keep: impl Fn(&str) -> bool) -> Vec<NewShortcut> {
     let c = st.config.borrow();
     let mut list: Vec<NewShortcut> = ACTIONS
         .iter()
+        .filter(|(id, _, _)| keep(id))
         .map(|(id, desc, keys)| {
             let keys = c.shortcuts.get(*id).map(String::as_str).unwrap_or(keys);
             NewShortcut::new(*id, t_dyn(desc)).preferred_trigger(Some(keys))
         })
         .collect();
-    for (id, keys) in c.shortcuts.iter().filter(|(id, _)| id.contains(':')) {
+    for (id, keys) in c.shortcuts.iter().filter(|(id, _)| id.contains(':') && keep(id)) {
         let (kind, target) = id.split_once(':').unwrap();
         let name = match kind {
             "voice" => {
@@ -105,8 +110,11 @@ pub fn start(st: &St, handle: &Handle, run: Rc<dyn Fn(&str)>) {
                 }
             });
         }
-        let portal = Rc::new((proxy, session));
-        handle.borrow_mut().portal = Some(portal.clone());
+        {
+            let mut h = handle.borrow_mut();
+            h.proxy = Some(Rc::new(proxy));
+            h.session = Some(Rc::new(session));
+        }
         if st.config.borrow().shortcuts_on {
             bind(&st, &handle).await;
         }
@@ -117,13 +125,24 @@ pub fn start(st: &St, handle: &Handle, run: Rc<dyn Fn(&str)>) {
 }
 
 async fn bind(st: &St, handle: &Handle) {
-    let Some(portal) = handle.borrow().portal.clone() else { return };
-    let list = wanted(st);
-    let result = async {
-        let req = portal.0.bind_shortcuts(&portal.1, &list, None, BindShortcutsOptions::default()).await?;
-        req.response()
+    let (proxy, session) = {
+        let h = handle.borrow();
+        let (Some(p), Some(s)) = (h.proxy.clone(), h.session.clone()) else { return };
+        (p, s)
+    };
+    let used = std::mem::replace(&mut handle.borrow_mut().used, true);
+    let list = wanted(st, |_| true);
+    let mut result = request(&proxy, &session, &list).await;
+    // GNOME binds only once per session and says no to a second time, even after the user
+    // closed its dialog. So bind in a new session. (Closing its dialog gives the same answer.)
+    if used && matches!(result, Err(ashpd::Error::Response(ResponseError::Other))) {
+        let had = handle.borrow().bound.clone();
+        result = bind_new(&proxy, handle, &list).await;
+        // Closing the old session dropped its keys. Get them back if the user said no to the new ones.
+        if result.is_err() && !had.is_empty() {
+            result = bind_new(&proxy, handle, &wanted(st, |id| had.contains_key(id))).await;
+        }
     }
-    .await;
     match result {
         Ok(r) => {
             let mut h = handle.borrow_mut();
@@ -132,6 +151,25 @@ async fn bind(st: &St, handle: &Handle) {
         Err(e) => log::warn!("binding shortcuts failed: {e}"),
     }
     st.notify(Change::Settings);
+}
+
+async fn request(
+    proxy: &GlobalShortcuts,
+    session: &Session<GlobalShortcuts>,
+    list: &[NewShortcut],
+) -> ashpd::Result<BindShortcuts> {
+    proxy.bind_shortcuts(session, list, None, BindShortcutsOptions::default()).await?.response()
+}
+
+/// Closes the session and binds `list` in a new one.
+async fn bind_new(proxy: &GlobalShortcuts, handle: &Handle, list: &[NewShortcut]) -> ashpd::Result<BindShortcuts> {
+    let old = handle.borrow_mut().session.take();
+    if let Some(old) = old {
+        let _ = old.close().await;
+    }
+    let session = Rc::new(proxy.create_session(CreateSessionOptions::default()).await?);
+    handle.borrow_mut().session = Some(session.clone());
+    request(proxy, &session, list).await
 }
 
 /// Binds again, for example after a voice got a shortcut. The desktop may ask the user.
@@ -145,16 +183,42 @@ pub fn rebind(st: &St, handle: &Handle) {
 
 /// Opens the desktop's own shortcut settings when it has them, otherwise binds again.
 pub fn configure(st: &St, handle: &Handle) {
-    let Some(portal) = handle.borrow().portal.clone() else { return };
-    if portal.0.version() < 2 || handle.borrow().bound.is_empty() {
-        rebind(st, handle);
+    let (Some(proxy), Some(session)) = ({
+        let h = handle.borrow();
+        (h.proxy.clone(), h.session.clone())
+    }) else {
         return;
+    };
+    if handle.borrow().bound.is_empty() {
+        rebind(st, handle);
+    } else if proxy.version() >= 2 {
+        crate::exec::spawn(async move {
+            if let Err(e) = proxy.configure_shortcuts(&session, None, Default::default()).await {
+                log::warn!("cannot open the shortcut settings: {e}");
+            }
+        });
+    } else if !gnome_settings() {
+        rebind(st, handle);
     }
-    crate::exec::spawn(async move {
-        if let Err(e) = portal.0.configure_shortcuts(&portal.1, None, Default::default()).await {
-            log::warn!("cannot open the shortcut settings: {e}");
+}
+
+/// GNOME 50 and older cannot open their shortcut settings through the portal, and binding
+/// the same keys again shows nothing. Its Settings list them under Apps, so open that page.
+fn gnome_settings() -> bool {
+    let gnome = std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.split(':').any(|d| d == "GNOME"));
+    if !gnome {
+        return false;
+    }
+    match std::process::Command::new("gnome-control-center").args(["applications", crate::app::APP_ID]).spawn() {
+        Ok(mut child) => {
+            std::thread::spawn(move || child.wait());
+            true
         }
-    });
+        Err(e) => {
+            log::info!("cannot open GNOME Settings: {e}");
+            false
+        }
+    }
 }
 
 /// Turns a key press into the portal's trigger syntax, like "CTRL+ALT+v". `name` is the XKB
