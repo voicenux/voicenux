@@ -117,7 +117,7 @@ sound, like rain or a campfire.
 <summary>Soundboard</summary>
 
 <p align="center">
-  <img width="720" src="res/soundboard.png" alt="The soundboard with a Memes folder and sound pads; Drum Roll and Applause are playing and show their progress on their frame. Under the sounds, a bar with their volume, Hear them myself, the play modes and Stop all. On the right, Find sounds with a microphone button next to its search lists applause sounds from MyInstants with their likes and views">
+  <img width="720" src="res/soundboard.png" alt="The soundboard with a Memes folder and sound pads; Drum Roll and Applause are playing and show their progress on their frame. Under the sounds, a bar with their volume, Hear them myself, the play modes, Pause and Stop all. On the right, Find sounds with a microphone button next to its search lists applause sounds from MyInstants with their likes and views">
 </p>
 
 Sounds play into the Voicenux Microphone, so others hear them too. **Find sounds** searches
