@@ -362,6 +362,12 @@ msgstr "Il modo più semplice: ogni app che usa il microfono predefinito riceve 
 msgid "How loud apps hear you."
 msgstr "Quanto forte ti sentono le app."
 
+msgid "Mute my microphone while a sound plays"
+msgstr "Silenzia il mio microfono mentre suona un suono"
+
+msgid "Others hear only the sound then, not your voice or the noise around you. Pause it to talk."
+msgstr "Gli altri sentono allora solo il suono, non la tua voce né il rumore intorno a te. Mettilo in pausa per parlare."
+
 msgid "Used by"
 msgstr "Usato da"
 

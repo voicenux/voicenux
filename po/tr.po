@@ -362,6 +362,12 @@ msgstr "En kolay yol: varsayılan mikrofonu kullanan her uygulama yeni sesini al
 msgid "How loud apps hear you."
 msgstr "Uygulamaların seni ne kadar yüksek duyduğu."
 
+msgid "Mute my microphone while a sound plays"
+msgstr "Ses efekti çalarken mikrofonumu sessize al"
+
+msgid "Others hear only the sound then, not your voice or the noise around you. Pause it to talk."
+msgstr "O sırada diğerleri yalnızca ses efektini duyar, senin sesini veya etrafındaki gürültüyü değil. Konuşmak için efekti duraklat."
+
 msgid "Used by"
 msgstr "Kullanan"
 

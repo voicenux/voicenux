@@ -397,6 +397,17 @@ pub fn view(s: &Ui, _cx: &mut Cx<Ui>, p: &Pal) -> El {
                 Unit::Db,
                 |s: &mut Ui, v: f32| s.st.update(|c| c.mic_volume_db = v),
             ),
+            switch_row(
+                p,
+                "set-mute-sounds",
+                t("Mute my microphone while a sound plays"),
+                t("Others hear only the sound then, not your voice or the noise around you. Pause it to talk."),
+                c.mute_for_sounds,
+                |s: &mut Ui| {
+                    let on = !s.st.config.borrow().mute_for_sounds;
+                    s.st.update(|c| c.mute_for_sounds = on);
+                },
+            ),
             widgets::setting(
                 p,
                 "set-users",

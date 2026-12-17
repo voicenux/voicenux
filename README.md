@@ -123,7 +123,8 @@ sound, like rain or a campfire.
 Sounds play into the Voicenux Microphone, so others hear them too. **Find sounds** searches
 [MyInstants](https://www.myinstants.com): type, or click the microphone and say what you want. Or drop your own audio files on the page. Right-click a
 sound to change it, right-click an empty spot for folders. Starred sounds come first.
-**Pause** (Ctrl+P) holds the sounds that play, and **Resume** lets them go on from there.
+**Pause** (Ctrl+P) holds the sounds that play, and **Resume** lets them go on from there. Want others
+to hear only the sound? Turn on **Mute my microphone while a sound plays** in Settings.
 Tips on the first visit show what is where. Friends in Discord do not hear them? Discord filters
 out sounds that are not speech: Voicenux shows you what to change there.
 

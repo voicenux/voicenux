@@ -362,6 +362,12 @@ msgstr "Проще всего: любое приложение с микрофо
 msgid "How loud apps hear you."
 msgstr "Насколько громко тебя слышат приложения."
 
+msgid "Mute my microphone while a sound plays"
+msgstr "Выключать мой микрофон, пока играет звук"
+
+msgid "Others hear only the sound then, not your voice or the noise around you. Pause it to talk."
+msgstr "Другие слышат тогда только звук, а не твой голос и шум вокруг. Поставь его на паузу, чтобы говорить."
+
 msgid "Used by"
 msgstr "Используется в"
 

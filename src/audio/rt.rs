@@ -73,6 +73,9 @@ pub struct Processor {
     mute: Ramp,
     /// Your voice while an app listens to you: nobody else hears it then.
     quiet: Ramp,
+    /// Your voice while a sound plays, with `mute_for_sounds`.
+    under_sounds: Ramp,
+    mute_for_sounds: bool,
     /// Where the microphone goes while an app listens.
     listen: Option<rtrb::Producer<f32>>,
     hear_sounds: Ramp,
@@ -111,6 +114,8 @@ impl Processor {
             hear: Ramp::new(0.0),
             mute: Ramp::new(1.0),
             quiet: Ramp::new(1.0),
+            under_sounds: Ramp::new(1.0),
+            mute_for_sounds: false,
             listen: None,
             hear_sounds: Ramp::new(1.0),
             background: true,
@@ -164,6 +169,7 @@ impl Processor {
                 RtCmd::HearMyself(on) => self.hear.target = on as u8 as f32,
                 RtCmd::Mute(on) => self.mute.target = if on { 0.0 } else { 1.0 },
                 RtCmd::HearSounds(on) => self.hear_sounds.target = on as u8 as f32,
+                RtCmd::MuteForSounds(on) => self.mute_for_sounds = on,
                 RtCmd::Background(on) => self.background = on,
                 RtCmd::InputGain(db) => self.input_gain = db_to_gain(db),
                 RtCmd::MicVolume(db) => self.mic_volume = db_to_gain(db),
@@ -325,11 +331,16 @@ impl Processor {
             let _ = self.trash.push(Trash::Chain(old));
         }
 
-        // Voice changer on/off, mute, listening and mic volume.
+        // A paused sound gives your voice back, and one that fades out too.
+        let sound = self.sounds.iter().any(|p| !p.preview && p.stopping.is_none() && p.flow.target > 0.0);
+        self.under_sounds.target = if self.mute_for_sounds && sound { 0.0 } else { 1.0 };
+
+        // Voice changer on/off, mute, listening, sounds and mic volume.
         let mut voice_peak = 0.0f32;
         for (w, d) in wet.iter_mut().zip(dry.iter()) {
             let on = self.voice_on.next();
-            let v = (*w * on + *d * (1.0 - on)) * self.mute.next() * self.quiet.next() * self.mic_volume;
+            let open = self.mute.next() * self.quiet.next() * self.under_sounds.next();
+            let v = (*w * on + *d * (1.0 - on)) * open * self.mic_volume;
             voice_peak = voice_peak.max(v.abs());
             *w = v;
         }
@@ -528,6 +539,33 @@ mod tests {
         run(&mut p, &vec![0.0; 256]);
         assert!(matches!(trash.pop(), Ok(Trash::Sound(_))));
         assert_eq!(meters.playing().iter().map(|(id, _, paused)| (*id, *paused)).collect::<Vec<_>>(), [(9, false)]);
+    }
+
+    #[test]
+    fn your_voice_stays_out_while_a_sound_plays() {
+        let (mut p, mut tx, _trash, _) = setup();
+        // Silent sounds: all that comes out is the voice.
+        let data = Arc::new(SoundData { frames: vec![[0.0; 2]; 24000] });
+        let play = |preview| RtCmd::Play { id: 7, data: data.clone(), volume: 1.0, restart: true, preview };
+        let voice = |p: &mut Processor| run(p, &[0.5; 4800]).0[4000];
+        tx.push(play(false)).unwrap();
+        assert!((voice(&mut p) - 0.5).abs() < 1e-3, "off by default");
+
+        tx.push(RtCmd::MuteForSounds(true)).unwrap();
+        assert!(voice(&mut p).abs() < 1e-6);
+        tx.push(RtCmd::PauseSounds(true)).unwrap();
+        assert!((voice(&mut p) - 0.5).abs() < 1e-3, "a pause lets you talk");
+        tx.push(RtCmd::PauseSounds(false)).unwrap();
+        assert!(voice(&mut p).abs() < 1e-6);
+        tx.push(RtCmd::StopAll).unwrap();
+        assert!((voice(&mut p) - 0.5).abs() < 1e-3, "a stop too");
+
+        tx.push(play(false)).unwrap();
+        assert!(voice(&mut p).abs() < 1e-6);
+        run(&mut p, &vec![0.5; 24000]);
+        assert!((voice(&mut p) - 0.5).abs() < 1e-3, "back when the sound ends");
+        tx.push(play(true)).unwrap();
+        assert!((voice(&mut p) - 0.5).abs() < 1e-3, "others do not hear a preview");
     }
 
     #[test]

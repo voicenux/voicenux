@@ -362,6 +362,12 @@ msgstr "Najprościej: każda aplikacja, która używa domyślnego mikrofonu, dos
 msgid "How loud apps hear you."
 msgstr "Jak głośno słyszą cię aplikacje."
 
+msgid "Mute my microphone while a sound plays"
+msgstr "Wyciszaj mój mikrofon, gdy gra dźwięk"
+
+msgid "Others hear only the sound then, not your voice or the noise around you. Pause it to talk."
+msgstr "Inni słyszą wtedy tylko dźwięk, a nie twój głos ani hałas wokół ciebie. Wstrzymaj go, żeby mówić."
+
 msgid "Used by"
 msgstr "Używa go"
 

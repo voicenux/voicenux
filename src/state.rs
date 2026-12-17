@@ -246,6 +246,7 @@ impl State {
         e.rt(RtCmd::HearMyself(c.hear_myself));
         e.rt(RtCmd::Background(c.background));
         e.rt(RtCmd::HearSounds(c.hear_sounds));
+        e.rt(RtCmd::MuteForSounds(c.mute_for_sounds));
         e.rt(RtCmd::InputGain(c.input_gain_db));
         e.rt(RtCmd::MicVolume(c.mic_volume_db));
         e.rt(RtCmd::MonitorVolume(c.monitor_volume));
@@ -1110,6 +1111,9 @@ impl State {
         }
         if c.hear_sounds != before.hear_sounds {
             e.rt(RtCmd::HearSounds(c.hear_sounds));
+        }
+        if c.mute_for_sounds != before.mute_for_sounds {
+            e.rt(RtCmd::MuteForSounds(c.mute_for_sounds));
         }
         if c.noise_suppression != before.noise_suppression {
             e.rt(RtCmd::Denoise(c.noise_suppression));

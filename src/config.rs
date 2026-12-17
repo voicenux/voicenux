@@ -44,6 +44,8 @@ pub struct Config {
     pub sound_mode: PlayMode,
     /// The soundboard shows its sounds by name, not in the order you gave them.
     pub sounds_by_name: bool,
+    /// Others do not hear you while a sound of the soundboard plays.
+    pub mute_for_sounds: bool,
     pub favorites: Vec<String>,
     /// Voice folders by name, in the order of their tiles.
     pub voice_folders: Vec<String>,
@@ -127,6 +129,7 @@ impl Default for Config {
             sound_volume: 0.8,
             sound_mode: PlayMode::Restart,
             sounds_by_name: false,
+            mute_for_sounds: false,
             favorites: Vec::new(),
             voice_folders: Vec::new(),
             voice_folder: BTreeMap::new(),

@@ -75,6 +75,8 @@ pub enum RtCmd {
     HearMyself(bool),
     Mute(bool),
     HearSounds(bool),
+    /// Your voice stays out while a sound plays.
+    MuteForSounds(bool),
     Background(bool),
     InputGain(f32),
     MicVolume(f32),

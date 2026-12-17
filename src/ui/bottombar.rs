@@ -92,6 +92,8 @@ pub fn view(s: &Ui, _cx: &mut Cx<Ui>, p: &Pal, width: f32) -> El {
     // In a narrow window the bar drops its texts, so the switches still fit in the middle.
     let narrow = width < 1060.0;
     let muted = st.muted.get();
+    // Nobody hears you while a sound plays, when Settings say so: the icon shows it.
+    let silent = muted || c.mute_for_sounds && s.playing.iter().any(|(.., paused)| !paused);
 
     let mute = el()
         .key("vn-mute")
@@ -108,7 +110,7 @@ pub fn view(s: &Ui, _cx: &mut Cx<Ui>, p: &Pal, width: f32) -> El {
         .hover_fill(p.card_hover)
         .bouncy(0.92)
         .child(
-            icons::line(if muted { "mic-off" } else { "mic" }, 17.0, if muted { p.danger } else { p.dim })
+            icons::line(if silent { "mic-off" } else { "mic" }, 17.0, if silent { p.danger } else { p.dim })
                 .a11y_hidden(),
         )
         .on_press(|s: &mut Ui| s.st.set_muted(!s.st.muted.get()));

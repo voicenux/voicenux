@@ -106,7 +106,7 @@ def main():
         # known by the program and the script, like Voicenux finds them in /proc.
         me = f"{os.path.realpath('/proc/self/exe')} {os.path.join(os.getcwd(), sys.argv[0])}"
         with open(ENV["XDG_CONFIG_HOME"] + "/voicenux/config.toml", "w") as f:
-            f.write('onboarded = true\ninput = "vn_e2e_mic"\nvoice = "chipmunk"\nbackground = false\napi = true\n')
+            f.write('onboarded = true\ninput = "vn_e2e_mic"\nvoice = "chipmunk"\nbackground = false\napi = true\nmute_for_sounds = true\n')
             f.write(f'api_apps = [{{ key = {json.dumps(me)}, name = "run.py" }}]\n')
         procs.append(subprocess.Popen([BIN, "--background"], env=ENV, stderr=subprocess.DEVNULL))
         time.sleep(3)
@@ -175,6 +175,19 @@ def main():
         paused = api_state()["paused"]
         check("and then it goes on", rms(y) > 0.01 and paused == [], f"rms {rms(y):.4f}, paused {paused}")
         sh(BIN, "stop")
+
+        def api_volume(percent):
+            req = urllib.request.Request(f"http://127.0.0.1:41967/api/sound-volume/{percent}", method="POST")
+            urllib.request.urlopen(req, timeout=5).close()
+
+        # The sound is silent here, so what comes out is the voice.
+        api_volume(0)
+        y = capture(3, tone, lambda: sh(BIN, "sound", "drumroll"))
+        check("a sound mutes the voice", rms(y) < in_rms * 0.01, f"rms {rms(y):.5f}")
+        sh(BIN, "stop")
+        y = capture(3, tone)
+        check("and then the voice is back", rms(y) > in_rms * 0.2, f"rms ratio {rms(y) / in_rms:.2f}")
+        api_volume(80)
         stranger = subprocess.run(
             [sys.executable, "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:41967/api/state', timeout=2)"],
             env=ENV, capture_output=True)
