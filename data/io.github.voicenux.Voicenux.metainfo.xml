@@ -74,6 +74,11 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.6.3" date="2026-12-17">
+      <description>
+        <p>Pause the sounds of the soundboard and let them go on from the same spot, with a button, Ctrl+P or a global shortcut. A new setting mutes your microphone while a sound plays, so others hear only the sound.</p>
+      </description>
+    </release>
     <release version="0.6.2" date="2026-12-14">
       <description>
         <p>Shortcuts work on GNOME: Set up shortcuts after you closed the dialog, Change shortcuts, and the keys show as keycaps. A voice or sound key your desktop saved changes in the desktop settings.</p>

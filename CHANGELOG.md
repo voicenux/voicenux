@@ -2,6 +2,12 @@
 
 What each release brings, newest first. The [GitHub releases](https://github.com/voicenux/voicenux/releases) add every commit that went into it.
 
+## v0.6.3
+
+_2026-12-17_
+
+Two new things for the soundboard. **Pause** holds your sounds and **Resume** lets them go on from the same spot: with the new button, Ctrl+P, `voicenux pause` or a global shortcut. And if others should hear only the sound and not you, turn on **Mute my microphone while a sound plays** in Settings.
+
 ## v0.6.2
 
 _2026-12-14_
