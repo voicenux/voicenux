@@ -4,39 +4,39 @@ Hash: SHA512
 Architectures: amd64
 Codename: resolute
 Components: main
-Date: Mon, 14 Dec 2026 09:40:03 +0000
+Date: Thu, 17 Dec 2026 08:23:37 +0000
 Label: voicenux
 Origin: voicenux
 Suite: resolute
 MD5Sum:
- dc5fd55d0f3ae2cbbe490d5a66da7b1e             3276 Packages
- 1a1203df5d122d41319c729d782c5d9b              960 Packages.gz
- 1b9b297d0924c6c53d56caf289629f69              144 Release
+ ba9d8b700222015f94a88b55abe6219f             4368 Packages
+ 362765d1e70a02b5391fa3e5b78f1629             1077 Packages.gz
+ 8876312f5cd7086f3907f53b4a1d07b8              144 Release
 SHA1:
- 59452aaea8bd99f10412b82ef1299993efe315b2             3276 Packages
- bdfc543e931e6a833bdd63e7a5dfc9ea6d5b52cd              960 Packages.gz
- dd6299b702e120930b18ee701407939d181deded              144 Release
+ 5df4b613e8bbf7fc9b64bd09cf4f503835829ded             4368 Packages
+ 7c3edc52d6d1239a70de113d9e47553ab374b21b             1077 Packages.gz
+ 7734702bcdb542b179e3f431974f9c62c41c7524              144 Release
 SHA256:
- cc59f51420b1cde5a7bdf29fa3d1c3969ec2be6f08adacd8df6316570ec53e3e             3276 Packages
- 783d374ac718f608abdab3f872621297c18dce14fd93776135884969d400dc05              960 Packages.gz
- 7dcbcbf8c0666fae954c666f05fcad8eb08b7d102468e5df670c8fa217c4521a              144 Release
+ 648af3bc6c18271b250701fd5823857d7ef68c345c68e7d113ed889711f39fd4             4368 Packages
+ 836af8fcd61a30601adc2d90fc6b58a83d5ad0198960c1a5e695294e1930d682             1077 Packages.gz
+ 2df5359c2e2a7a38a079f6a276ed3237e3207a53bc226a13c4beea1817271844              144 Release
 SHA512:
- 2dfe11c7c93e5d8ef0b99dbecb53a2e006e6a66d45143e933cfa7e5148f420490abd4f858bfa56b04c5dab2c980425055f2aa917a870ce29d3b7085d0e91db45             3276 Packages
- 935696ba2c793e817673d91f65f06381aa8c81d6dab11440ea5503c69a76c95896ee66dfec1642e2ab530265013794898c05c75fc92fdefcbb5118e73eb46212              960 Packages.gz
- 24c6fe41261e821e7059972d7c9cee3a5f3aa9ae053802dbeb253654ddafe0fef01a2148daa7058342fbbf66c5b721236f0744031d4a27144e21aca765796b8a              144 Release
+ 21007cd52ea541b36292cc816aa342b8c6dc6c00a718b9e52e9c662f7c2010efe3ab33e3f036c7848a1a2561842d73570b4c47aa28cb43baa2f3eb839d07bf3f             4368 Packages
+ bca12f94e12f1a1c467f47ceb8d0ab1ffddcebb40ce43744967913eba6e729ec8bf9bc6534d7fb14f6712bb85919acfc94e274b6bb7eafc0091b30931cee166e             1077 Packages.gz
+ 48b88d6527fb942083473f93bc231b7b3509febc1480c70fe2b9db27123f0eda4dc88667178f0548853fe9a76fa30d9ac86dd40b63b51ab36a34b356597b71d7              144 Release
 -----BEGIN PGP SIGNATURE-----
 
-iQIzBAEBCgAdFiEEkffIdC1edQA/0UoPUGbRSHIi7fAFAmsfuXMACgkQUGbRSHIi
-7fCCkxAAh/Pf4ruQK1vF6X3mdiqJMeQtfHibARpgUL8BCZofKBg1S8eb/wkjdbr5
-4HONH0vaQ5HcvX/WeKSGvMJQxFcba7IsEKkFdmJ8XR4vGfutjFGb6SvE7V/4JNjM
-rHqMhPz5EzznyKKhi+C5Apscr+4HN8jPndLUnejC6RDZz64p/XabVve/hZHou+/E
-YbF0GTwM2ng0adyJ18ZMaaDstuw6JlX+Wg8rznyPpZ+FHIiw3cRs+b+agQCF3yRC
-D7C3HCc+y4fMD6bOt1z38IBSIlPWZKBZijFTxeNQ3Rx96/cWXhqUxv2Jouzbk/90
-utlkfxT5e2fEcuZSSwShJcTi0Nu8pZ62mvZrpnRfE7XDZnwdYFCUivbyJbj+1PSn
-QHxfRzO2I7GteO6K5Fn7QpNcaCrDQs2HI3GwXrDhCcy92hoJ6JCmSLCN/eYZOW4E
-ZnQJzmO2V4aR5MkVM4oZMBy0PMUhWz89MoAZpNF7SmufRDRu2fcizroKE1HqEnex
-hjqkn7uEpWpxlGCRibkqOt5mXZhRQBjvIBxghWV3o2ExFp3AivSSQAOea/bpTVhs
-1mFCFi6d/oe7t4AXhJTWRSdF2hmJ/euZL+IT60FbyK1mvNQe4onr5+D5UZGWwE39
-ByTQECpeQp4aSZRl9shNdOuQYuPgw/vO2xta13tk2Y35aQ7Farc=
-=17L0
+iQIzBAEBCgAdFiEEkffIdC1edQA/0UoPUGbRSHIi7fAFAmsjnAkACgkQUGbRSHIi
+7fAX2w/+Nlfup5Pw5q/54atq5e7mG6cXb4fCMccshuRYghkHwCZKWvhkmIzKHfv9
+BRmzDWSxGH9LfZpLg3YMsN+cLM8Eux+o1oQYKVlH5tulz7AGham5Kcu7L2Efi4AA
+73b2y6aCBE+i+NlxF67XVfaA6SayRjpGAGy2neRwBD+ADQDVjFIpWvcNnpcT8TTU
+iT79QTAowNlFhdN/WYtAEdvD+iIATjKJiDoc0dUK2IP8kx7jx9NH8Jg/xt5HUC5B
+Vc5yZ/JQ9lJmt/TqYNOs7bN/+il/9EfO90jFqshXEtNnNskyorL9GIp6XeYx1ehD
+wYJ6xTfphBLy9ZcK4SzLmx9FnmsfSenZwaCLMWNpdKtCp+0hpS9j578Ci+0wxyF3
+uCMwefVhfY0Qm6O/HirFeYbfDeE/9Tt348bKwC/6NBYl+kLmbKT6/6vEFkMd4MYy
+R6dDKYHZ/thdU8565n80H8p1UaiD9KnKVgmJXXka4WyYE6NQN3cITsjRn0apj46b
+qW7j3pwbpd5Y1hr6sDoLnvGDIM/Au1cPdgzPABrCCvpiTnFeiqGGuCRidqIjq28F
+NkAVN9W86VuBl/DcCdEknz1U199K4Mlm0maIEAVkBMvZHb5i7g1qb2xrJBTaqYpM
+anh4za/w+iEWuVgxus3BHTNyqHpJDa7dXXEHoJ9ti1Q2Wm+knIA=
+=NxHz
 -----END PGP SIGNATURE-----
