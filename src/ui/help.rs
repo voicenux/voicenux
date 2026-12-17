@@ -24,6 +24,7 @@ pub fn sections() -> Vec<Section> {
                 ("Ctrl+H", t("Hear myself on or off")),
                 ("Ctrl+B", t("Background on or off")),
                 ("Ctrl+M", t("Mute the microphone")),
+                ("Ctrl+P", t("Pause or resume sounds")),
                 ("Ctrl+R", t("Random voice")),
                 ("Ctrl+Shift+R", t("Random favorite")),
                 ("Ctrl+,", t("Settings")),

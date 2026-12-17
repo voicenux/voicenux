@@ -30,6 +30,7 @@ pub fn usage() -> String {
         "  random-favorite   Pick a random favorite",
         "  next | previous   Next or previous voice",
         "  sound NAME        Play a sound from the soundboard",
+        "  pause             Pause the sounds, or resume them",
         "  stop              Stop all sounds",
         "  list              List all voices",
         "  sounds            List all sounds",
@@ -101,6 +102,7 @@ pub fn run(s: &mut Ui, id: &str, note: bool) {
                 voice_note(s);
             }
         }
+        "pause-sounds" => st.pause_sounds(!st.sounds_paused()),
         "stop-sounds" => st.stop_sounds(),
         other => {
             if let Some(v) = other.strip_prefix("voice:") {
@@ -229,6 +231,7 @@ pub fn command(s: &mut Ui, args: &[String], token: Option<String>) -> Reply {
         Some("random-favorite") => run(s, "random-favorite", true),
         Some("next") => run(s, "next-voice", true),
         Some("previous") => run(s, "previous-voice", true),
+        Some("pause") => run(s, "pause-sounds", true),
         Some("stop") => run(s, "stop-sounds", true),
         Some("voice") => {
             let name = args[1..].join(" ").to_lowercase();

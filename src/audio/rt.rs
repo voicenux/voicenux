@@ -6,7 +6,7 @@ use std::sync::atomic::Ordering;
 
 use nnnoiseless::DenoiseState;
 
-use super::{Meters, RtCmd, Trash};
+use super::{Meters, PAUSED, RtCmd, Trash};
 use crate::dsp::chain::Chain;
 use crate::dsp::dynamics::{Gate, Limiter};
 use crate::dsp::util::{db_to_gain, peak};
@@ -49,6 +49,8 @@ struct Playing {
     preview: bool,
     /// Counts down to zero after a stop, for a short fade out.
     stopping: Option<u32>,
+    /// Fades to 0 for a pause. There the sound keeps its place.
+    flow: Ramp,
 }
 
 struct Denoiser {
@@ -185,7 +187,8 @@ impl Processor {
                         let oldest = self.sounds.remove(0);
                         self.throw(Trash::Sound(oldest.data));
                     }
-                    self.sounds.push(Playing { id, data, pos: 0.0, volume, preview, stopping: None });
+                    let flow = Ramp::new(1.0);
+                    self.sounds.push(Playing { id, data, pos: 0.0, volume, preview, stopping: None, flow });
                 }
                 RtCmd::Stop(id) => {
                     for p in self.sounds.iter_mut().filter(|p| p.id == id) {
@@ -195,6 +198,11 @@ impl Processor {
                 RtCmd::StopAll => {
                     for p in &mut self.sounds {
                         p.stopping.get_or_insert(480);
+                    }
+                }
+                RtCmd::PauseSounds(on) => {
+                    for p in self.sounds.iter_mut().filter(|p| !p.preview) {
+                        p.flow.target = if on { 0.0 } else { 1.0 };
                     }
                 }
                 RtCmd::SoundVolumeOf { id, volume } => {
@@ -349,10 +357,16 @@ impl Processor {
                     finished = true;
                     break;
                 }
+                let flow = p.flow.next();
+                if flow == 0.0 {
+                    // Paused. A stop needs no fade out then.
+                    finished = p.stopping.is_some();
+                    break;
+                }
                 let frac = (p.pos - idx as f64) as f32;
                 let a = p.data.frames[idx];
                 let b = p.data.frames[idx + 1];
-                let mut g = p.volume * self.sound_volume;
+                let mut g = p.volume * self.sound_volume * flow;
                 if let Some(left) = &mut p.stopping {
                     g *= *left as f32 / 480.0;
                     if *left == 0 {
@@ -376,7 +390,8 @@ impl Processor {
         for (slot, m) in self.meters.playing.iter().enumerate() {
             let v = self.sounds.get(slot).map(|p| {
                 let progress = (p.pos / p.data.frames.len() as f64 * 1000.0) as u64;
-                ((p.id as u64) << 32) | progress.min(1000)
+                let paused = if p.flow.target == 0.0 { PAUSED } else { 0 };
+                ((p.id as u64) << 32) | progress.min(1000) | paused
             });
             m.store(v.unwrap_or(0), Ordering::Relaxed);
         }
@@ -468,6 +483,51 @@ mod tests {
         run(&mut p, &vec![0.0; 4800]);
         assert!(matches!(trash.pop(), Ok(Trash::Sound(_))));
         assert_eq!(meters.playing[0].load(Ordering::Relaxed), 0);
+    }
+
+    #[test]
+    fn a_paused_sound_goes_on_where_it_was() {
+        let (mut p, mut tx, mut trash, meters) = setup();
+        // Every frame tells its place.
+        let frames = (0..48000).map(|i| [i as f32 / 96000.0; 2]).collect();
+        let data = Arc::new(SoundData { frames });
+        let play = |id, preview| RtCmd::Play { id, data: data.clone(), volume: 1.0, restart: true, preview };
+        tx.push(RtCmd::SoundVolume(1.0)).unwrap();
+        tx.push(play(7, false)).unwrap();
+        run(&mut p, &vec![0.0; 9600]);
+        tx.push(RtCmd::PauseSounds(true)).unwrap();
+        let (out, _) = run(&mut p, &vec![0.0; 48000]);
+        assert!(out[2000..].iter().all(|v| v.abs() < 1e-6), "silent while paused");
+        assert!(out.windows(2).all(|w| (w[1] - w[0]).abs() < 0.01), "no click");
+        let (id, at, paused) = meters.playing()[0];
+        assert!(id == 7 && paused && (at - 0.21).abs() < 0.02, "{at}");
+
+        // A sound that starts meanwhile plays, and the paused one stays.
+        tx.push(play(8, false)).unwrap();
+        let (out, _) = run(&mut p, &vec![0.0; 4800]);
+        assert!((out[4000] - 4000.0 / 96000.0).abs() < 1e-3);
+        assert_eq!(
+            meters.playing().iter().map(|(id, _, paused)| (*id, *paused)).collect::<Vec<_>>(),
+            [(7, true), (8, false)]
+        );
+        tx.push(RtCmd::Stop(8)).unwrap();
+        run(&mut p, &vec![0.0; 4800]);
+
+        tx.push(RtCmd::PauseSounds(false)).unwrap();
+        let (out, _) = run(&mut p, &vec![0.0; 4800]);
+        let place = out[4000] * 96000.0;
+        assert!((place - (9600.0 + 960.0 + 4000.0)).abs() < 100.0, "goes on at {place}");
+        assert!(!meters.playing()[0].2);
+
+        // A stop ends a paused sound at once, and a pause leaves previews alone.
+        tx.push(play(9, true)).unwrap();
+        tx.push(RtCmd::PauseSounds(true)).unwrap();
+        run(&mut p, &vec![0.0; 4800]);
+        while trash.pop().is_ok() {}
+        tx.push(RtCmd::Stop(7)).unwrap();
+        run(&mut p, &vec![0.0; 256]);
+        assert!(matches!(trash.pop(), Ok(Trash::Sound(_))));
+        assert_eq!(meters.playing().iter().map(|(id, _, paused)| (*id, *paused)).collect::<Vec<_>>(), [(9, false)]);
     }
 
     #[test]

@@ -158,9 +158,23 @@ def main():
 
         y = capture(1.2, None, api_coin)
         check("the API plays a sound into the mic", rms(y) > 0.01 and rms(y) > quiet * 10, f"rms {rms(y):.4f}")
-        with urllib.request.urlopen("http://127.0.0.1:41967/api/state", timeout=5) as r:
-            state = json.load(r)["result"]
+
+        def api_state():
+            with urllib.request.urlopen("http://127.0.0.1:41967/api/state", timeout=5) as r:
+                return json.load(r)["result"]
+
+        state = api_state()
         check("the API tells the voice", state["voice"]["id"] == "deep", state["voice"]["id"])
+        sh(BIN, "sound", "drumroll")
+        time.sleep(1)
+        sh(BIN, "pause")
+        held = rms(capture(1))
+        paused = api_state()["paused"]
+        check("pause holds a sound", held < 1e-4 and paused == ["drumroll"], f"rms {held:.5f}, paused {paused}")
+        y = capture(1, None, lambda: sh(BIN, "pause"))
+        paused = api_state()["paused"]
+        check("and then it goes on", rms(y) > 0.01 and paused == [], f"rms {rms(y):.4f}, paused {paused}")
+        sh(BIN, "stop")
         stranger = subprocess.run(
             [sys.executable, "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:41967/api/state', timeout=2)"],
             env=ENV, capture_output=True)

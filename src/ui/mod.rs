@@ -35,7 +35,7 @@ use std::time::Duration;
 use rune::{AppHandle, Color, Cx, El, Key, KeyEvent, Tx, col, el, row};
 
 use crate::i18n::{fill, t, t_dyn};
-use crate::state::{Change, St, State};
+use crate::state::{Change, St, State, all_paused};
 use dialogs::Dialog;
 use theme::Pal;
 use widgets::Menu;
@@ -168,8 +168,8 @@ pub struct Ui {
     pub visible: bool,
     /// The size of the window in points and whether it is maximized, for the next start.
     pub geometry: Option<(f32, f32, bool)>,
-    /// Sounds playing right now, with how far, from 0 to 1.
-    pub playing: Vec<(String, f32)>,
+    /// Sounds playing right now, with how far, from 0 to 1, and whether they are paused.
+    pub playing: Vec<(String, f32, bool)>,
     /// The rings of the sounds that play, by id.
     pub rings: HashMap<String, Vec<soundboard::Ring>>,
     /// The slider being dragged, and where it is, before the value lands.
@@ -469,10 +469,11 @@ pub fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
         wake = Some(wake.map_or(d, |w| w.min(d)));
     }
     // Sounds that play: their rings run on their own, the view changes only when one starts,
-    // starts again or ends. Looked at ten times a second while the window shows.
+    // starts again, pauses or ends. Looked at ten times a second while the window shows.
     if s.visible {
         let playing = s.st.playing_progress();
         dirty |= soundboard::follow_rings(s, &playing, clock);
+        dirty |= all_paused(&playing) != all_paused(&s.playing);
         s.playing = playing;
         let downloading = s.page == Page::Settings && crate::speech::progress().is_some();
         dirty |= downloading;
@@ -547,6 +548,7 @@ pub fn on_key(s: &mut Ui, ev: &KeyEvent, tx: &mut Tx) -> bool {
             'h' => crate::app::run(s, "hear-toggle", true),
             'b' => crate::app::run(s, "background-toggle", true),
             'm' => crate::app::run(s, "mute-toggle", true),
+            'p' => crate::app::run(s, "pause-sounds", true),
             'r' => {
                 let favorites = m.shift;
                 if st.random_voice(favorites) {

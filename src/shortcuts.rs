@@ -22,6 +22,7 @@ pub const ACTIONS: &[(&str, &str, &str)] = &[
     ("random-favorite", "Random favorite", "CTRL+SHIFT+ALT+R"),
     ("next-voice", "Next voice", "CTRL+ALT+Right"),
     ("previous-voice", "Previous voice", "CTRL+ALT+Left"),
+    ("pause-sounds", "Pause or resume sounds", "CTRL+ALT+P"),
     ("stop-sounds", "Stop all sounds", "CTRL+ALT+S"),
 ];
 

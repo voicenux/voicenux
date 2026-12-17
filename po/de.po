@@ -59,6 +59,9 @@ msgstr "Zufälliger Favorit"
 msgid "Star two voices or more first"
 msgstr "Markiere zuerst zwei Stimmen oder mehr mit dem Stern"
 
+msgid "Pause or resume sounds"
+msgstr "Sounds pausieren oder fortsetzen"
+
 msgid "Stop all sounds"
 msgstr "Alle Sounds stoppen"
 
@@ -1633,6 +1636,9 @@ msgstr "Menü"
 
 msgid "Find sounds on MyInstants"
 msgstr "Sounds auf MyInstants finden"
+
+msgid "Resume"
+msgstr "Fortsetzen"
 
 msgid "Stop all sounds (Esc)"
 msgstr "Alle Sounds stoppen (Esc)"

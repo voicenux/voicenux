@@ -42,19 +42,23 @@ pub struct Meters {
     pub input: AtomicF32,
     pub output: AtomicF32,
     pub sounds: AtomicF32,
-    /// Playing sounds: id in the high 32 bits, progress in permille in the low bits. One slot
-    /// for each sound that can play, so spamming never hides the newest.
+    /// Playing sounds: id in the high 32 bits, progress in permille in the low bits, and
+    /// [`PAUSED`] for a paused one. One slot for each sound that can play, so spamming never
+    /// hides the newest.
     pub playing: [AtomicU64; rt::MAX_SOUNDS],
 }
 
+/// Marks a paused sound in [`Meters::playing`].
+const PAUSED: u64 = 1 << 31;
+
 impl Meters {
-    /// Ids and progress (0..1) of the sounds that play right now.
-    pub fn playing(&self) -> Vec<(u32, f32)> {
+    /// Ids and progress (0..1) of the sounds that play right now, and whether they are paused.
+    pub fn playing(&self) -> Vec<(u32, f32, bool)> {
         self.playing
             .iter()
             .map(|m| m.load(Ordering::Relaxed))
             .filter(|v| *v != 0)
-            .map(|v| ((v >> 32) as u32, (v & 0xffff_ffff) as f32 / 1000.0))
+            .map(|v| ((v >> 32) as u32, (v & (PAUSED - 1)) as f32 / 1000.0, v & PAUSED != 0))
             .collect()
     }
 }
@@ -88,6 +92,9 @@ pub enum RtCmd {
     },
     Stop(u32),
     StopAll,
+    /// Holds the sounds that play where they are, or lets them go on. Not previews, and a sound
+    /// that starts later plays.
+    PauseSounds(bool),
     SoundVolumeOf {
         id: u32,
         volume: f32,

@@ -13,7 +13,7 @@ use super::widgets::{self, At, Bouncy, Item, Kind};
 use super::{Ui, find_sounds, icons, keys, with_key};
 use crate::i18n::{fill, t, t_dyn};
 use crate::soundboard::{PlayMode, Sound};
-use crate::state::St;
+use crate::state::{St, all_paused};
 
 pub struct SoundsUi {
     pub search: TextEdit,
@@ -290,6 +290,8 @@ pub struct Ring {
     len: f32,
     /// Which start of the sound it shows, see [`crate::state::State::sound_starts`].
     start: u32,
+    /// It stands still.
+    paused: bool,
     /// Keys its line, so the line stays the same element when it turns into a dot.
     pub id: u64,
     pub trim: Tween<[f32; 2]>,
@@ -302,7 +304,7 @@ pub struct Ring {
 const DOT: f32 = 0.003;
 
 impl Ring {
-    fn new(from: f32, at: f64, len: f32, start: u32) -> Ring {
+    fn new(from: f32, at: f64, len: f32, start: u32, paused: bool) -> Ring {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let w = super::stack::TILE_W;
         Ring {
@@ -310,24 +312,32 @@ impl Ring {
             at,
             len,
             start,
+            paused,
             id: NEXT.fetch_add(1, Ordering::Relaxed),
-            trim: Tween::linear([0.0, from], [0.0, 1.0], Self::rest(from, len)),
-            dot: Self::dot(from, len),
-            head: Tween::linear([from * w, 0.0], [w, 0.0], Self::rest(from, len)),
+            trim: Self::run([0.0, from], [0.0, 1.0], from, len, paused),
+            dot: Self::dot(from, len, paused),
+            head: Self::run([from * w, 0.0], [w, 0.0], from, len, paused),
         }
     }
 
-    fn rest(from: f32, len: f32) -> Duration {
-        Duration::from_secs_f32(((1.0 - from) * len).max(0.0))
+    /// Goes to `to` in the time the sound has left, or stays where it is.
+    fn run(now: [f32; 2], to: [f32; 2], from: f32, len: f32, paused: bool) -> Tween<[f32; 2]> {
+        if paused {
+            return Tween::linear(now, now, Duration::ZERO);
+        }
+        Tween::linear(now, to, Duration::from_secs_f32(((1.0 - from) * len).max(0.0)))
     }
 
-    fn dot(from: f32, len: f32) -> Tween<[f32; 2]> {
+    fn dot(from: f32, len: f32, paused: bool) -> Tween<[f32; 2]> {
         let at = from.max(DOT);
-        Tween::linear([at - DOT, at], [1.0 - DOT, 1.0], Self::rest(from, len))
+        Self::run([at - DOT, at], [1.0 - DOT, 1.0], from, len, paused)
     }
 
     /// How far the sound should be by now.
     fn expected(&self, now: f64) -> f32 {
+        if self.paused {
+            return self.from;
+        }
         (self.from + (now - self.at) as f32 / self.len.max(0.01)).min(1.0)
     }
 }
@@ -335,19 +345,22 @@ impl Ring {
 /// Gives each copy of a sound that plays a ring, oldest first. Only On top shows every copy: in
 /// the other modes the older one only fades out. A new start begins at 0 at once: when you click
 /// fast, how far it is may still be the old one's. True when the view has to change.
-pub fn follow_rings(s: &mut Ui, playing: &[(String, f32)], now: f64) -> bool {
+pub fn follow_rings(s: &mut Ui, playing: &[(String, f32, bool)], now: f64) -> bool {
     let before = s.rings.len();
-    s.rings.retain(|id, _| playing.iter().any(|(p, _)| p == id));
+    s.rings.retain(|id, _| playing.iter().any(|(p, ..)| p == id));
     let mut changed = s.rings.len() != before;
     let overlap = s.st.sound_mode() == PlayMode::Overlap;
     let keep = if overlap { usize::MAX } else { 1 };
     for group in playing.chunk_by(|a, b| a.0 == b.0) {
         let id = &group[0].0;
-        let fs: Vec<f32> = group[group.len().saturating_sub(keep)..].iter().map(|(_, f)| *f).collect();
+        let fs: Vec<(f32, bool)> =
+            group[group.len().saturating_sub(keep)..].iter().map(|(_, f, paused)| (*f, *paused)).collect();
         let start = s.st.sound_starts(id);
         let len = s.st.sound_length(id).unwrap_or(1.0);
         let rings = s.rings.entry(id.clone()).or_default();
-        let fresh = |fs: &[f32]| fs.iter().map(|f| Ring::new(*f, now, len, start)).collect::<Vec<_>>();
+        let fresh = |fs: &[(f32, bool)]| {
+            fs.iter().map(|(f, paused)| Ring::new(*f, now, len, start, *paused)).collect::<Vec<_>>()
+        };
         match rings.last().map(|r| (r.start, r.at)) {
             None => *rings = fresh(&fs),
             Some((was, _)) if was != start => {
@@ -355,9 +368,9 @@ pub fn follow_rings(s: &mut Ui, playing: &[(String, f32)], now: f64) -> bool {
                     rings.clear();
                 } else if let Some(r) = rings.last_mut() {
                     // Its dot only starts to run now: from where the line got to.
-                    r.dot = Ring::dot(r.expected(now), len);
+                    r.dot = Ring::dot(r.expected(now), len, r.paused);
                 }
-                rings.push(Ring::new(0.0, now, len, start));
+                rings.push(Ring::new(0.0, now, len, start, false));
             }
             // Right after a start the engine may not have it yet.
             Some((_, at)) if now - at < 0.25 => continue,
@@ -368,9 +381,9 @@ pub fn follow_rings(s: &mut Ui, playing: &[(String, f32)], now: f64) -> bool {
                     changed = true;
                 }
                 let off = rings.len() != fs.len()
-                    || rings.iter().zip(&fs).any(|(r, f)| {
+                    || rings.iter().zip(&fs).any(|(r, (f, paused))| {
                         let d = (r.expected(now) - f).abs();
-                        d > 0.15 || d * r.len > 0.3
+                        r.paused != *paused || d > 0.15 || d * r.len > 0.3
                     });
                 if !off {
                     continue;
@@ -426,7 +439,7 @@ fn folder_contents(st: &St, name: &str) -> (Vec<String>, Vec<String>) {
 fn face(s: &Ui, p: &Pal, x: &Sound, shown_ids: &[String], first: bool) -> El {
     let st = &s.st;
     let rings = s.rings.get(&x.id).map_or(&[][..], Vec::as_slice);
-    let playing = !rings.is_empty();
+    let playing = rings.iter().any(|r| !r.paused);
     let picked = s.sounds.board.picked(&x.id);
     let target = s.sounds.board.drag.as_ref().and_then(|d| d.target.as_ref());
     let tile = Tile::Item(x.id.clone());
@@ -611,6 +624,8 @@ fn free_menu(s: &mut Ui, at: At) {
         Item::new("arrow-down-a-z", t("Sort by name"), |s, _| s.st.set_sounds_by_name(true))
     });
     if !s.playing.is_empty() {
+        let (icon, label) = pause_look(s);
+        items.push(Item::new(icon, label, |s, _| crate::app::run(s, "pause-sounds", true)));
         items.push(Item::new("square", t("Stop all"), |s, _| s.st.stop_sounds()));
     }
     items.push(Item::new("undo-2", t("Bring back the starter sounds"), |s, _| s.st.restore_starter_sounds()));
@@ -641,13 +656,18 @@ fn picks_bar(s: &Ui, p: &Pal) -> El {
     board::picks_bar(p, Shelf::Sounds, b.picks.len(), buttons)
 }
 
+/// The icon and the text to pause the sounds, or to let them go on.
+fn pause_look(s: &Ui) -> (&'static str, &'static str) {
+    if all_paused(&s.playing) { ("play", t("Resume")) } else { ("pause", t("Pause")) }
+}
+
 /// The deck under the sounds: how loud they play, whether you hear them yourself, what a click
-/// does, and a way to stop them all.
+/// does, and a way to pause or stop them all.
 fn deck(s: &Ui, cx: &mut Cx<Ui>, p: &Pal) -> El {
     let c = s.st.config.borrow();
     let width = cx.layout_size("sounds-left").map(|[w, _]| w).unwrap_or(800.0);
-    // Narrow, the deck drops its texts first, then the labels.
-    let narrow = width < 1080.0;
+    // With less room the deck drops the text in front first, then the labels. French is the longest.
+    let narrow = width < 1190.0;
     let tiny = width < 720.0;
     let tip = t(
         "How loud the sounds play for everyone: for others in the Voicenux Microphone, and for you when Hear them myself is on.",
@@ -663,7 +683,7 @@ fn deck(s: &Ui, cx: &mut Cx<Ui>, p: &Pal) -> El {
         .radius(18.0)
         .fill(p.card)
         .border(1.0, p.line);
-    if !tiny {
+    if width >= 1260.0 || narrow && !tiny {
         r = r.child(text(t("For everyone").to_string()).font(ty::SMALL).color(p.dim).help(tip.to_string()));
     }
     r = r.child(
@@ -740,8 +760,43 @@ fn deck(s: &Ui, cx: &mut Cx<Ui>, p: &Pal) -> El {
         modes = modes.child(b.on_press(move |s: &mut Ui| s.st.set_sound_mode(m)));
     }
     r = r.child(modes);
-    // Stop all wakes up red while something plays.
+    // Pause and Stop all wake up while something plays. Paused, the button lights up: nothing else
+    // in the deck tells that sounds wait.
     let any = !s.playing.is_empty();
+    let paused = all_paused(&s.playing);
+    let (icon, label) = pause_look(s);
+    let ink = match (paused, any) {
+        (true, _) => Color::WHITE,
+        (_, true) => p.text,
+        _ => p.faint,
+    };
+    let mut pause = row()
+        .key("deck-pause")
+        .role("button")
+        .label(label.to_string())
+        .help(with_key(t("Pause or resume sounds"), "P"))
+        .focusable(true)
+        .h(38.0)
+        .px(12.0)
+        .gap(6.0)
+        .center_y()
+        .radius(12.0)
+        .bouncy(0.95)
+        .motion(motion::POP)
+        .child(icons::line(icon, 15.0, ink));
+    if !narrow {
+        pause = pause.child(text(label.to_string()).font(ty::LABEL).color(ink));
+    }
+    pause = if paused {
+        widgets::glow(pause.fill(p.accent).linear_gradient(widgets::GRAD_ANGLE, widgets::grad(p)), p, 0.6)
+    } else {
+        pause.fill(p.well)
+    };
+    r = r.child(match (paused, any) {
+        (_, false) => pause.disabled(true),
+        (true, _) => pause.on_press(|s: &mut Ui| crate::app::run(s, "pause-sounds", true)),
+        _ => pause.hover_fill(p.card_hover).on_press(|s: &mut Ui| crate::app::run(s, "pause-sounds", true)),
+    });
     let mut stop = row()
         .key("deck-stop")
         .role("button")

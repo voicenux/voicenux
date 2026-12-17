@@ -59,6 +59,9 @@ msgstr "Случайный из избранного"
 msgid "Star two voices or more first"
 msgstr "Сначала отметь звёздочкой два голоса или больше"
 
+msgid "Pause or resume sounds"
+msgstr "Приостановить или продолжить звуки"
+
 msgid "Stop all sounds"
 msgstr "Остановить все звуки"
 
@@ -1633,6 +1636,9 @@ msgstr "Меню"
 
 msgid "Find sounds on MyInstants"
 msgstr "Найти звуки на MyInstants"
+
+msgid "Resume"
+msgstr "Продолжить"
 
 msgid "Stop all sounds (Esc)"
 msgstr "Остановить все звуки (Esc)"

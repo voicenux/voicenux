@@ -37,7 +37,8 @@ Voicenux tells you about every change, also when someone uses the window, a shor
 | `state` | the voice, a switch or the soundboard volume changes | the state, see below |
 | `voices` | a voice is added, changed or starred | the list of voices |
 | `sounds` | a sound is added, changed, moved or removed | the list of sounds |
-| `playing` | a sound starts or stops | ids of the sounds that play |
+| `playing` | a sound starts or stops | ids of the sounds that play, also the paused ones |
+| `paused` | sounds are paused or go on | ids of the paused sounds |
 
 ## HTTP
 
@@ -85,6 +86,7 @@ curl http://127.0.0.1:41967/api/icon/robot -o robot.png
 | `sound` | sound | Plays a sound, as the play mode of the soundboard says (from the start, play and stop, on top) |
 | `sound-restart`, `sound-toggle`, `sound-overlap` | sound | Plays a sound from the start, plays or stops it, or plays another copy on top, whatever the soundboard says |
 | `stop-sound` | sound | Stops a sound |
+| `pause-sounds` | switch | `on` pauses the sounds that play, `off` lets them go on from there. A sound that starts meanwhile plays |
 | `stop-sounds` | | Stops all sounds |
 | `sound-volume` | 0 to 100 | Volume of the soundboard |
 | `hear-sounds` | switch | Hear the soundboard yourself |
@@ -109,6 +111,7 @@ The state:
   "sound_volume": 80,
   "hear_sounds": true,
   "playing": ["airhorn"],
+  "paused": [],
   "apps": ["Discord"]
 }
 ```

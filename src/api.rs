@@ -168,7 +168,7 @@ pub fn start(st: &St) {
 
     // What the clients saw last, so they only hear of real changes. Forgotten without clients:
     // a new client asks for all of it anyway.
-    let last: Rc<RefCell<[Option<String>; 4]>> = Rc::default();
+    let last: Rc<RefCell<[Option<String>; 5]>> = Rc::default();
     let send = {
         let (clients, last) = (clients.clone(), last.clone());
         move |slot: usize, event: &str, data: Value| {
@@ -226,6 +226,7 @@ pub fn start(st: &St) {
             *last.borrow_mut() = Default::default();
         } else {
             send(3, "playing", json!(st.playing_sounds()));
+            send(4, "paused", json!(st.paused_sounds()));
         }
         true
     });
@@ -743,6 +744,7 @@ fn handle(st: &St, action: &str, arg: Option<&str>) -> Result<Value, String> {
             let id = find_sound(st, need()?)?;
             st.stop_sound(&id);
         }
+        "pause-sounds" => st.pause_sounds(switch(arg, st.sounds_paused())?),
         "stop-sounds" => st.stop_sounds(),
         "sound-volume" => {
             let v: f32 = need()?
@@ -971,6 +973,7 @@ fn state(st: &St) -> Value {
         "sound_volume": (c.sound_volume * 100.0).round() as i64,
         "hear_sounds": c.hear_sounds,
         "playing": st.playing_sounds(),
+        "paused": st.paused_sounds(),
         "apps": st.users.borrow().clone(),
     })
 }

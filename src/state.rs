@@ -152,6 +152,11 @@ pub struct State {
 pub type St = Rc<State>;
 type Listener = Rc<dyn Fn(&Change)>;
 
+/// Whether there are sounds and every one is paused, see [`State::playing_progress`].
+pub fn all_paused(playing: &[(String, f32, bool)]) -> bool {
+    !playing.is_empty() && playing.iter().all(|(.., paused)| *paused)
+}
+
 impl State {
     pub fn new() -> St {
         let mut config = Config::load();
@@ -1250,7 +1255,7 @@ impl State {
 
     pub fn is_playing(&self, id: &str) -> bool {
         let rt = self.sound_ids.borrow().get(id).copied();
-        rt.is_some_and(|rt| self.engine.meters.playing().iter().any(|(p, _)| *p == rt))
+        rt.is_some_and(|rt| self.engine.meters.playing().iter().any(|(p, ..)| *p == rt))
     }
 
     pub fn play_sound(self: &Rc<Self>, id: &str) {
@@ -1279,12 +1284,22 @@ impl State {
         self.engine.rt(RtCmd::StopAll);
     }
 
+    /// Holds the sounds that play where they are, or lets them go on from there. A sound that
+    /// starts meanwhile plays as usual.
+    pub fn pause_sounds(&self, on: bool) {
+        self.engine.rt(RtCmd::PauseSounds(on));
+    }
+
+    /// Whether there are paused sounds and no other plays: then the pause key lets them go on.
+    pub fn sounds_paused(&self) -> bool {
+        all_paused(&self.playing_progress())
+    }
+
     pub fn stop_sound(&self, id: &str) {
         let rt = self.sound_rt_id(id);
         self.engine.rt(RtCmd::Stop(rt));
     }
 
-    /// The sounds that play right now.
     /// Stars a sound, or takes the star away. Favorites come first on the soundboard.
     pub fn toggle_sound_favorite(&self, id: &str) {
         {
@@ -1296,23 +1311,32 @@ impl State {
         self.notify(Change::Sounds);
     }
 
+    /// The sounds that play right now, also the paused ones.
     pub fn playing_sounds(&self) -> Vec<String> {
+        self.playing_ids(|_| true)
+    }
+
+    /// The sounds that are paused right now.
+    pub fn paused_sounds(&self) -> Vec<String> {
+        self.playing_ids(|paused| paused)
+    }
+
+    fn playing_ids(&self, keep: impl Fn(bool) -> bool) -> Vec<String> {
         let mut ids: Vec<String> =
-            self.engine.meters.playing().into_iter().filter_map(|(rt, _)| self.sound_id_of(rt)).collect();
-        ids.sort();
+            self.playing_progress().into_iter().filter(|(.., paused)| keep(*paused)).map(|(id, ..)| id).collect();
         ids.dedup();
         ids
     }
 
-    /// The sounds that play right now, with how far each one is, from 0 to 1. A sound that
-    /// plays more than once comes once per copy, the newest last.
-    pub fn playing_progress(&self) -> Vec<(String, f32)> {
-        let mut v: Vec<(String, f32)> = self
+    /// The sounds that play right now, with how far each one is, from 0 to 1, and whether it is
+    /// paused. A sound that plays more than once comes once per copy, the newest last.
+    pub fn playing_progress(&self) -> Vec<(String, f32, bool)> {
+        let mut v: Vec<(String, f32, bool)> = self
             .engine
             .meters
             .playing()
             .into_iter()
-            .filter_map(|(rt, p)| Some((self.sound_id_of(rt)?, p.clamp(0.0, 1.0))))
+            .filter_map(|(rt, p, paused)| Some((self.sound_id_of(rt)?, p.clamp(0.0, 1.0), paused)))
             .collect();
         v.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.total_cmp(&a.1)));
         v
@@ -1347,7 +1371,7 @@ impl State {
     /// How far the preview has played, from 0 to 1. None when it does not play.
     pub fn preview_progress(&self) -> Option<f32> {
         // Right after a restart, the old one still fades out: the new one is the one further back.
-        self.engine.meters.playing().into_iter().filter(|(id, _)| *id == PREVIEW).map(|(_, p)| p).reduce(f32::min)
+        self.engine.meters.playing().into_iter().filter(|(id, ..)| *id == PREVIEW).map(|(_, p, _)| p).reduce(f32::min)
     }
 
     /// All of a sound, without its cut, for the trim editor.

@@ -59,6 +59,9 @@ msgstr "Rastgele favori"
 msgid "Star two voices or more first"
 msgstr "Önce en az iki sesi yıldızla"
 
+msgid "Pause or resume sounds"
+msgstr "Ses efektlerini duraklat veya sürdür"
+
 msgid "Stop all sounds"
 msgstr "Tüm ses efektlerini durdur"
 
@@ -1633,6 +1636,9 @@ msgstr "Menü"
 
 msgid "Find sounds on MyInstants"
 msgstr "MyInstants’ta ses efekti bul"
+
+msgid "Resume"
+msgstr "Sürdür"
 
 msgid "Stop all sounds (Esc)"
 msgstr "Tüm ses efektlerini durdur (Esc)"
